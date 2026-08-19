@@ -1,0 +1,19 @@
+{
+  "name": "currency-converter",
+  "version": "2.1.0",
+  "description": "Chromium browser extension that converts foreign currency amounts on web pages to Russian Rubles (RUB)",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests/*.test.js"
+  },
+  "keywords": [
+    "currency",
+    "converter",
+    "rub",
+    "chromium",
+    "extension",
+    "manifest-v3"
+  ],
+  "author": "trazxdxne",
+  "license": "MIT"
+}
