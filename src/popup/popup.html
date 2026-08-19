@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Currency to RUB</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="popup-container">
+    <header class="header">
+      <div class="header-title">
+        <h2 data-i18n="title">Конвертер валют в рубли</h2>
+      </div>
+    </header>
+
+    <div class="card row-card">
+      <span class="card-label" data-i18n="enable">Включить конвертацию</span>
+      <label class="switch">
+        <input type="checkbox" id="toggleEnabled" checked>
+        <span class="slider round"></span>
+      </label>
+    </div>
+
+    <div class="card quick-calc">
+      <div class="card-header" data-i18n="quickConvertTitle">Быстрый расчет</div>
+      <div class="input-wrap">
+        <input type="text" id="calcInput" data-i18n-placeholder="quickConvertPlaceholder" placeholder="Введите сумму (напр. $100 или 50 EUR)">
+      </div>
+      <div class="calc-result" id="calcResult"></div>
+    </div>
+
+    <div class="card status-card">
+      <div class="info" id="lastUpdated" data-i18n="loading">Загрузка...</div>
+      <div class="rate-source" id="rateSource"></div>
+    </div>
+
+    <div class="actions">
+      <button id="refreshBtn" class="btn btn-primary" data-i18n="refresh">Обновить курсы</button>
+      <button id="optionsBtn" class="btn btn-secondary" data-i18n="options">Настройки</button>
+    </div>
+  </div>
+
+  <script src="../shared/converter.js"></script>
+  <script src="../shared/storage.js"></script>
+  <script src="../shared/i18n.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

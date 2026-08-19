@@ -1,0 +1,33 @@
+/**
+ * Converted currency badge and text styles
+ */
+.cur-conv-wrap {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+.cur-conv-wrap .cur-conv-rub {
+  color: #27ae60;
+  font-weight: 600;
+  font-size: 0.9em;
+  cursor: help;
+  border-bottom: 1px dotted rgba(39, 174, 96, 0.6);
+  padding: 0 2px;
+  border-radius: 2px;
+  transition: background-color 0.2s ease;
+}
+
+.cur-conv-wrap .cur-conv-rub:hover {
+  background-color: rgba(39, 174, 96, 0.12);
+}
+
+.cur-conv-wrap.cur-conv-replace .cur-conv-rub {
+  color: inherit;
+  font-weight: inherit;
+  font-size: inherit;
+  border-bottom: 1px dotted #888;
+}
+
+.cur-conv-wrap.cur-conv-replace .cur-conv-rub:hover {
+  background-color: rgba(0, 0, 0, 0.05);
+}

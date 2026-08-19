@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Currency Converter Options</title>
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <div class="container">
+    <header class="options-header">
+      <h1 data-i18n="title">Конвертер валют в рубли</h1>
+    </header>
+
+    <div class="section">
+      <div class="form-group">
+        <label for="theme" data-i18n="themeLabel">Тема оформления:</label>
+        <select id="theme">
+          <option value="system" data-i18n="themeSystem">Системная</option>
+          <option value="light" data-i18n="themeLight">Светлая</option>
+          <option value="dark" data-i18n="themeDark">Темная</option>
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label for="language" data-i18n="langLabel">Язык интерфейса:</label>
+        <select id="language">
+          <option value="ru">Русский</option>
+          <option value="en">English</option>
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label for="appId" data-i18n="appIdLabel">OpenExchangeRates App ID (опционально):</label>
+        <input type="text" id="appId" placeholder="e.g. 1a2b3c4d5e6f...">
+        <p class="hint" data-i18n-html="appIdHint">Бесплатный ключ на <a href="https://openexchangerates.org/signup" target="_blank">openexchangerates.org</a>. Если не указан, используется публичный API.</p>
+      </div>
+
+      <div class="form-group">
+        <label for="displayMode" data-i18n="displayModeLabel">Режим отображения на сайтах:</label>
+        <select id="displayMode">
+          <option value="append" data-i18n="append">Добавлять рядом ($100 (9 000 ₽))</option>
+          <option value="replace" data-i18n="replace">Заменять ($100 → 9 000 ₽)</option>
+        </select>
+      </div>
+
+      <div class="form-grid">
+        <div class="form-group">
+          <label for="rounding" data-i18n="roundingLabel">Округление:</label>
+          <select id="rounding">
+            <option value="smart" data-i18n="smart">Умное (тыс./млн)</option>
+            <option value="0" data-i18n="nearest">До целого рубля</option>
+            <option value="2" data-i18n="twoDec">Два знака (копейки)</option>
+            <option value="none" data-i18n="noneExact">Без округления</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label for="roundingDirection" data-i18n="roundingDirLabel">Направление:</label>
+          <select id="roundingDirection">
+            <option value="up" data-i18n="roundUp">В большую сторону (Math.ceil)</option>
+            <option value="down" data-i18n="roundDown">В меньшую сторону (Math.floor)</option>
+            <option value="round" data-i18n="roundMath">Математическое (Math.round)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="form-grid">
+        <div class="form-group">
+          <label for="separator" data-i18n="separatorLabel">Разделитель тысяч:</label>
+          <select id="separator">
+            <option value=" " data-i18n="space">Пробел (1 000 ₽)</option>
+            <option value="." data-i18n="dot">Точка (1.000,00 ₽)</option>
+            <option value="," data-i18n="comma">Запятая (1,000.00 ₽)</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label for="refreshInterval" data-i18n="refreshIntervalLabel">Интервал обновления (мин):</label>
+          <input type="number" id="refreshInterval" min="5" value="60">
+        </div>
+      </div>
+
+      <div class="form-group checkbox-group">
+        <label class="checkbox-label">
+          <input type="checkbox" id="assumeDollarIsUSD" checked>
+          <span data-i18n="assumeDollarLabel">Считать «$» долларом США (USD)</span>
+        </label>
+      </div>
+
+      <div class="form-group">
+        <label data-i18n="customCurrLabel">Отслеживаемые валюты:</label>
+        <div id="customCurrenciesList" class="custom-curr-container"></div>
+        <button type="button" id="addCurrencyBtn" class="btn btn-secondary btn-small" data-i18n="addCurr">+ Добавить валюту</button>
+      </div>
+
+      <div class="form-group">
+        <label for="ignoredSites" data-i18n="ignoredSitesLabel">Игнорируемые сайты (по одному на строку):</label>
+        <textarea id="ignoredSites" rows="3" placeholder="example.com&#10;bank.com"></textarea>
+      </div>
+    </div>
+
+    <!-- Live Preview Test Card -->
+    <div class="section preview-section">
+      <h3 data-i18n="testTitle">Тестовый калькулятор (предпросмотр):</h3>
+      <div class="form-group">
+        <input type="text" id="testInput" value="$149.99" data-i18n-placeholder="testInputPlaceholder">
+      </div>
+      <div class="preview-output" id="testOutput"></div>
+    </div>
+
+    <div class="status-bar" id="status"></div>
+
+    <div class="footer-actions">
+      <button id="save" class="btn btn-primary" data-i18n="save">Сохранить настройки</button>
+    </div>
+  </div>
+
+  <script src="../shared/converter.js"></script>
+  <script src="../shared/storage.js"></script>
+  <script src="../shared/i18n.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>
