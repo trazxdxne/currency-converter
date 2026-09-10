@@ -58,7 +58,10 @@
       saved: "Настройки успешно сохранены!",
       testTitle: "Тестовый калькулятор (предпросмотр):",
       testInputPlaceholder: "Введите тестовую сумму, например: $149.99 или 500 €",
-      testResult: "Результат конвертации:"
+      testResult: "Результат конвертации:",
+      tabGeneral: "Основные",
+      tabCurrencies: "Валюты и сайты",
+      tabPreview: "Тест"
     },
     en: {
       title: "Currency to RUB Converter",
@@ -107,7 +110,10 @@
       saved: "Settings saved successfully!",
       testTitle: "Live Preview / Test Calculator:",
       testInputPlaceholder: "Type a test amount, e.g. $149.99 or 500 €",
-      testResult: "Conversion Result:"
+      testResult: "Conversion Result:",
+      tabGeneral: "General",
+      tabCurrencies: "Currencies & Sites",
+      tabPreview: "Live Test"
     }
   };
 
@@ -155,9 +161,19 @@
     });
   }
 
+  let systemThemeListener = null;
+
   function applyTheme(theme = "system", rootDoc = document) {
     const body = rootDoc.body;
     if (!body) return;
+
+    if (systemThemeListener && window.matchMedia) {
+      const media = window.matchMedia('(prefers-color-scheme: dark)');
+      if (media && media.removeEventListener) {
+        media.removeEventListener('change', systemThemeListener);
+      }
+      systemThemeListener = null;
+    }
 
     if (theme === 'dark') {
       body.classList.add('dark-theme');
@@ -168,11 +184,19 @@
     } else {
       // system theme
       body.classList.remove('light-theme');
-      const isDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-      if (isDark) {
-        body.classList.add('dark-theme');
-      } else {
-        body.classList.remove('dark-theme');
+      const media = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
+      const updateSystemTheme = () => {
+        if (media && media.matches) {
+          body.classList.add('dark-theme');
+        } else {
+          body.classList.remove('dark-theme');
+        }
+      };
+      updateSystemTheme();
+
+      if (media && media.addEventListener) {
+        systemThemeListener = updateSystemTheme;
+        media.addEventListener('change', systemThemeListener);
       }
     }
   }

@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Currency to RUB</title>
+  <link rel="stylesheet" href="../shared/ui.css">
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
@@ -15,23 +16,66 @@
     </header>
 
     <div class="card row-card">
-      <span class="card-label" data-i18n="enable">Включить конвертацию</span>
+      <label
+        for="toggleEnabled"
+        id="enableLabel"
+        class="card-label"
+        data-i18n="enable"
+      >
+        Включить конвертацию
+      </label>
+
       <label class="switch">
-        <input type="checkbox" id="toggleEnabled" checked>
-        <span class="slider round"></span>
+        <input
+          type="checkbox"
+          id="toggleEnabled"
+          role="switch"
+          aria-labelledby="enableLabel"
+          checked
+        >
+        <span class="slider" aria-hidden="true"></span>
       </label>
     </div>
 
     <div class="card quick-calc">
-      <div class="card-header" data-i18n="quickConvertTitle">Быстрый расчет</div>
+      <label
+        for="calcInput"
+        class="card-header"
+        data-i18n="quickConvertTitle"
+      >
+        Быстрый расчет
+      </label>
+
       <div class="input-wrap">
-        <input type="text" id="calcInput" data-i18n-placeholder="quickConvertPlaceholder" placeholder="Введите сумму (напр. $100 или 50 EUR)">
+        <input
+          type="text"
+          id="calcInput"
+          placeholder="$100"
+          aria-describedby="calcHint"
+          autocomplete="off"
+          spellcheck="false"
+        >
       </div>
-      <div class="calc-result" id="calcResult"></div>
+
+      <p class="hint input-hint" id="calcHint">
+        <span data-i18n="quickConvertPlaceholder">
+          Введите сумму (напр. $100 или 50 EUR)
+        </span>
+      </p>
+
+      <output
+        class="calc-result"
+        id="calcResult"
+        for="calcInput"
+        aria-live="polite"
+        aria-atomic="true"
+      ></output>
     </div>
 
-    <div class="card status-card">
-      <div class="info" id="lastUpdated" data-i18n="loading">Загрузка...</div>
+    <div class="card status-card" role="status" aria-atomic="true">
+      <div class="info" id="lastUpdated" data-i18n="loading">
+        Загрузка...
+      </div>
       <div class="rate-source" id="rateSource"></div>
     </div>
 

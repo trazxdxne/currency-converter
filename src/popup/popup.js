@@ -15,6 +15,24 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   toggle.checked = syncSettings.enabled !== false;
 
+  function formatDateTime(timestamp, lang) {
+    const d = new Date(timestamp);
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    const ss = String(d.getSeconds()).padStart(2, '0');
+    const timeStr = `${hh}:${mm}:${ss}`;
+
+    const day = String(d.getDate()).padStart(2, '0');
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const year = d.getFullYear();
+
+    const dateStr = (lang === 'en')
+      ? `${month}/${day}/${year}`
+      : `${day}.${month}.${year}`;
+
+    return `${timeStr} ${dateStr}`;
+  }
+
   function updateStatus(data) {
     if (!data || !data.lastUpdated) {
       info.textContent = CurrencyI18n.getTranslation(syncSettings.language, "neverUpdated");
@@ -22,8 +40,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       return;
     }
 
-    const date = new Date(data.lastUpdated);
-    info.textContent = `${date.toLocaleTimeString()} ${date.toLocaleDateString()}`;
+    info.textContent = formatDateTime(data.lastUpdated, syncSettings.language);
 
     const src = data.source || 'default';
     let srcLabel = src;
