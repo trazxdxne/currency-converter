@@ -20,24 +20,96 @@ document.addEventListener('DOMContentLoaded', async () => {
   const ratesData = await CurrencyStorage.getRates();
 
   function applyUI(lang, theme) {
-    CurrencyI18n.applyTheme(theme);
-    CurrencyI18n.applyI18n(lang);
+    CurrencyI18n.applyTheme(theme || currentSettings.theme || 'system');
+    CurrencyI18n.applyI18n(lang || currentSettings.language || 'ru');
   }
 
   function renderCustomCurrencyRow(code = '', symbol = '') {
-    const div = document.createElement('div');
-    div.className = 'currency-row';
-    div.innerHTML = `
-      <input type="text" class="curr-code" value="${code}" data-i18n-placeholder="codePlaceholder" placeholder="${CurrencyI18n.getTranslation(currentSettings.language, 'codePlaceholder')}">
-      <input type="text" class="curr-sym" value="${symbol}" data-i18n-placeholder="symPlaceholder" placeholder="${CurrencyI18n.getTranslation(currentSettings.language, 'symPlaceholder')}">
-      <button type="button" class="btn-remove" title="Remove">✕</button>
+    const row = document.createElement('div');
+    row.className = 'currency-row';
+
+    const codeInput = document.createElement('input');
+    codeInput.type = 'text';
+    codeInput.className = 'curr-code';
+    codeInput.value = code;
+    codeInput.autocomplete = 'off';
+    codeInput.spellcheck = false;
+    codeInput.dataset.i18nPlaceholder = 'codePlaceholder';
+
+    const symbolInput = document.createElement('input');
+    symbolInput.type = 'text';
+    symbolInput.className = 'curr-sym';
+    symbolInput.value = symbol;
+    symbolInput.autocomplete = 'off';
+    symbolInput.spellcheck = false;
+    symbolInput.dataset.i18nPlaceholder = 'symPlaceholder';
+
+    const removeBtn = document.createElement('button');
+    removeBtn.type = 'button';
+    removeBtn.className = 'btn-remove';
+
+    // Static SVG only; stored currency values are assigned via .value.
+    removeBtn.innerHTML = `
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        width="18"
+        height="18"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.8"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+        focusable="false"
+      >
+        <path d="M18 6 6 18M6 6l12 12"/>
+      </svg>
     `;
-    div.querySelector('.btn-remove').addEventListener('click', () => {
-      div.remove();
+
+    row.append(codeInput, symbolInput, removeBtn);
+    customList.appendChild(row);
+
+    codeInput.addEventListener('input', updateLivePreview);
+    symbolInput.addEventListener('input', updateLivePreview);
+
+    removeBtn.addEventListener('click', () => {
+      const nextTarget =
+        row.nextElementSibling?.querySelector('.curr-code') ||
+        row.previousElementSibling?.querySelector('.curr-code') ||
+        addCurrencyBtn;
+
+      row.remove();
+      nextTarget.focus();
       updateLivePreview();
     });
-    div.querySelectorAll('input').forEach(inp => inp.addEventListener('input', updateLivePreview));
-    customList.appendChild(div);
+
+    updateCurrencyRowLabels();
+
+    return row;
+  }
+
+  function updateCurrencyRowLabels() {
+    const lang = currentSettings.language || 'ru';
+
+    customList.querySelectorAll('.currency-row').forEach(row => {
+      const codeInput = row.querySelector('.curr-code');
+      const symbolInput = row.querySelector('.curr-sym');
+      const removeBtn = row.querySelector('.btn-remove');
+
+      const codeLabel = CurrencyI18n.getTranslation(lang, 'codePlaceholder');
+      const symbolLabel = CurrencyI18n.getTranslation(lang, 'symPlaceholder');
+      const removeLabel = lang === 'ru' ? 'Удалить валюту' : 'Remove currency';
+
+      codeInput.placeholder = codeLabel;
+      codeInput.setAttribute('aria-label', codeLabel);
+
+      symbolInput.placeholder = symbolLabel;
+      symbolInput.setAttribute('aria-label', symbolLabel);
+
+      removeBtn.title = removeLabel;
+      removeBtn.setAttribute('aria-label', removeLabel);
+    });
   }
 
   function getCustomCurrenciesFromUI() {
@@ -93,6 +165,27 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   }
 
+  // Tab Navigation
+  const tabBtns = document.querySelectorAll('.tab-btn');
+  const tabPanels = document.querySelectorAll('.tab-panel');
+
+  tabBtns.forEach(btn => {
+    btn.addEventListener('click', () => {
+      const targetTab = btn.dataset.tab;
+
+      tabBtns.forEach(b => {
+        const isActive = b === btn;
+        b.classList.toggle('active', isActive);
+        b.setAttribute('aria-selected', isActive ? 'true' : 'false');
+      });
+
+      tabPanels.forEach(panel => {
+        const isActive = panel.id === `panel-${targetTab}`;
+        panel.classList.toggle('active', isActive);
+      });
+    });
+  });
+
   // Populate UI values
   function populateUI(settings) {
     themeSelect.value = settings.theme || 'system';
@@ -120,12 +213,14 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // Event Listeners
   themeSelect.addEventListener('change', (e) => {
+    currentSettings.theme = e.target.value;
     CurrencyI18n.applyTheme(e.target.value);
   });
 
   langSelect.addEventListener('change', (e) => {
     currentSettings.language = e.target.value;
     CurrencyI18n.applyI18n(e.target.value);
+    updateCurrencyRowLabels();
     updateLivePreview();
   });
 
@@ -135,7 +230,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   testInput.addEventListener('input', updateLivePreview);
   addCurrencyBtn.addEventListener('click', () => {
-    renderCustomCurrencyRow();
+    const row = renderCustomCurrencyRow();
+    row.querySelector('.curr-code').focus();
     updateLivePreview();
   });
 
