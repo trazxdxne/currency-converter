@@ -1,13 +1,16 @@
 {
   "manifest_version": 3,
   "name": "Currency to RUB Converter",
-  "version": "2.1",
+  "version": "2.4.0",
   "description": "Автоматическая конвертация валют в рубли на веб-страницах",
   "permissions": [
     "storage",
-    "alarms"
+    "alarms",
+    "activeTab",
+    "tabs"
   ],
   "host_permissions": [
+    "<all_urls>",
     "https://openexchangerates.org/*",
     "https://open.er-api.com/*",
     "https://api.exchangerate-api.com/*"
@@ -25,6 +28,8 @@
       "matches": [
         "<all_urls>"
       ],
+      "all_frames": true,
+      "match_about_blank": true,
       "js": [
         "src/shared/converter.js",
         "src/content/content.js"

@@ -1,33 +1,37 @@
 /**
- * Converted currency badge and text styles
+ * Converted currency badge and text styles (UX Redesign)
  */
 .cur-conv-wrap {
-  display: inline-block;
-  white-space: nowrap;
+  display: inline;
+  margin: 0 1px;
 }
 
 .cur-conv-wrap .cur-conv-rub {
-  color: #27ae60;
+  display: inline;
+  white-space: nowrap;
+  color: #047857;
   font-weight: 600;
-  font-size: 0.9em;
+  font-size: 0.95em;
   cursor: help;
-  border-bottom: 1px dotted rgba(39, 174, 96, 0.6);
+  border-bottom: 1.5px dotted #10b981;
   padding: 0 2px;
-  border-radius: 2px;
-  transition: background-color 0.2s ease;
+  border-radius: 3px;
+  transition: all 0.15s ease;
 }
 
 .cur-conv-wrap .cur-conv-rub:hover {
-  background-color: rgba(39, 174, 96, 0.12);
+  background-color: rgba(16, 185, 129, 0.15);
+  border-bottom-style: solid;
 }
 
 .cur-conv-wrap.cur-conv-replace .cur-conv-rub {
   color: inherit;
   font-weight: inherit;
   font-size: inherit;
-  border-bottom: 1px dotted #888;
+  border-bottom: 1.5px dotted rgba(16, 185, 129, 0.6);
 }
 
 .cur-conv-wrap.cur-conv-replace .cur-conv-rub:hover {
-  background-color: rgba(0, 0, 0, 0.05);
+  background-color: rgba(16, 185, 129, 0.15);
+  border-bottom-style: solid;
 }
