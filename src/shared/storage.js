@@ -10,13 +10,22 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function() {
   'use strict';
 
+  const DEFAULT_ENABLED_CURRENCIES = [
+    "USD", "EUR", "GBP", "CNY", "KZT", "BYN", "TRY", "UAH",
+    "PLN", "CZK", "JPY", "CAD", "AUD", "CHF", "GEL"
+  ];
+
   const DEFAULT_SETTINGS = {
     appId: "",
     enabled: true,
+    targetCurrency: "RUB", // "RUB" | "USD" | "EUR" | ...
     displayMode: "append", // "append" | "replace"
     rounding: "0",         // "smart" | "0" | "2" | "none"
     roundingDirection: "up", // "up" | "down" | "round"
-    separator: " ",        // " " | "." | ","
+    thousandSeparator: " ", // " " | "." | "," | ""
+    decimalSeparator: ",",  // "," | "."
+    smartThreshold: 100000, // 1000 | 10000 | 100000 | 1000000
+    smartStyle: "classic",  // "classic" | "slang"
     minimumAmount: 1,
     throttleMs: 500,
     refreshInterval: 60,   // in minutes
@@ -24,7 +33,8 @@
     ignoredSites: [],
     theme: "system",       // "system" | "light" | "dark"
     language: "ru",        // "ru" | "en"
-    customCurrencies: []   // [{ code: "KZT", symbol: "₸" }]
+    customCurrencies: [],  // [{ code: "KZT", symbol: "₸" }]
+    enabledCurrencies: [...DEFAULT_ENABLED_CURRENCIES]
   };
 
   const FALLBACK_RATES = {
@@ -47,14 +57,35 @@
   };
 
   /**
-   * Get sync settings with default fallback values
+   * Get sync settings with default fallback values and legacy migrations
    */
   async function getSettings() {
     if (typeof chrome === 'undefined' || !chrome.storage || !chrome.storage.sync) {
       return { ...DEFAULT_SETTINGS };
     }
     const data = await chrome.storage.sync.get(null);
-    return { ...DEFAULT_SETTINGS, ...data };
+    const settings = { ...DEFAULT_SETTINGS, ...data };
+
+    // Migrate legacy 'separator' if thousandSeparator was not yet set
+    if (data.thousandSeparator === undefined && data.separator !== undefined) {
+      if (data.separator === ".") {
+        settings.thousandSeparator = ".";
+        settings.decimalSeparator = ",";
+      } else if (data.separator === ",") {
+        settings.thousandSeparator = ",";
+        settings.decimalSeparator = ".";
+      } else {
+        settings.thousandSeparator = " ";
+        settings.decimalSeparator = ",";
+      }
+    }
+
+    // Ensure enabledCurrencies fallback if not set in storage
+    if (!data.enabledCurrencies || !Array.isArray(data.enabledCurrencies)) {
+      settings.enabledCurrencies = [...DEFAULT_ENABLED_CURRENCIES];
+    }
+
+    return settings;
   }
 
   /**
@@ -99,6 +130,7 @@
 
   return {
     DEFAULT_SETTINGS,
+    DEFAULT_ENABLED_CURRENCIES,
     FALLBACK_RATES,
     getSettings,
     saveSettings,

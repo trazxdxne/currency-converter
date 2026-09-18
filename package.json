@@ -1,6 +1,6 @@
 {
   "name": "currency-converter",
-  "version": "2.1.0",
+  "version": "2.4.0",
   "description": "Chromium browser extension that converts foreign currency amounts on web pages to Russian Rubles (RUB)",
   "private": true,
   "scripts": {

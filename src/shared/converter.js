@@ -25,6 +25,10 @@
     "₽": "RUB",
     "RUB": "RUB",
     "руб": "RUB",
+    "руб.": "RUB",
+    "рубли": "RUB",
+    "рублей": "RUB",
+    "рубля": "RUB",
     "Kč": "CZK",
     "kc": "CZK",
     "CZK": "CZK",
@@ -34,9 +38,13 @@
     "PLN": "PLN",
     "₴": "UAH",
     "грн": "UAH",
+    "гривен": "UAH",
+    "гривны": "UAH",
+    "гривна": "UAH",
     "UAH": "UAH",
     "₸": "KZT",
     "тг": "KZT",
+    "тенге": "KZT",
     "KZT": "KZT",
     "Br": "BYN",
     "BYN": "BYN",
@@ -51,21 +59,96 @@
     "AUD": "AUD",
     "CHF": "CHF",
     "CNY": "CNY",
-    "RMB": "CNY"
+    "RMB": "CNY",
+    "SEK": "SEK",
+    "NOK": "NOK",
+    "DKK": "DKK",
+    "ILS": "ILS",
+    "INR": "INR",
+    "KRW": "KRW",
+    "NZD": "NZD",
+    "SGD": "SGD",
+    "THB": "THB",
+    "ZAR": "ZAR",
+    "BRL": "BRL",
+    "HKD": "HKD",
+    "IDR": "IDR",
+    "MYR": "MYR",
+    "PHP": "PHP",
+    "AED": "AED",
+    "SAR": "SAR",
+    "AMD": "AMD",
+    "AZN": "AZN",
+    "UZS": "UZS",
+    "KGS": "KGS",
+    "TJS": "TJS"
   };
 
-  const MULTIPLIERS = {
-    "тыс": 1e3, "тысяч": 1e3, "k": 1e3, "K": 1e3,
-    "млн": 1e6, "миллион": 1e6, "m": 1e6, "M": 1e6, "mln": 1e6,
-    "млрд": 1e9, "миллиард": 1e9, "b": 1e9, "B": 1e9, "bn": 1e9
+  const CURRENCY_SYMBOLS = {
+    "USD": "$",
+    "EUR": "€",
+    "GBP": "£",
+    "RUB": "₽",
+    "CZK": "Kč",
+    "PLN": "zł",
+    "UAH": "грн",
+    "KZT": "₸",
+    "BYN": "Br",
+    "GEL": "₾",
+    "TRY": "₺",
+    "CAD": "C$",
+    "AUD": "A$",
+    "CHF": "CHF",
+    "CNY": "¥",
+    "JPY": "¥"
   };
+
+  const PREFIX_SYMBOL_CURRENCIES = new Set(["USD", "GBP", "CAD", "AUD"]);
+
+  const MULTIPLIERS = {
+    // Russian slang
+    "кккк": 1e12, "ккк": 1e9, "кк": 1e6, "к": 1e3,
+    // Russian abbreviations and inflections
+    "тыс.": 1e3, "тыс": 1e3,
+    "тысячами": 1e3, "тысячах": 1e3, "тысячей": 1e3, "тысячам": 1e3,
+    "тысяча": 1e3, "тысячи": 1e3, "тысячу": 1e3, "тысяч": 1e3,
+    "млн.": 1e6, "млн": 1e6,
+    "миллионами": 1e6, "миллионах": 1e6, "миллионам": 1e6, "миллионом": 1e6, "миллиону": 1e6, "миллионе": 1e6,
+    "миллиона": 1e6, "миллионов": 1e6, "миллионы": 1e6, "миллион": 1e6,
+    "млрд.": 1e9, "млрд": 1e9,
+    "миллиардами": 1e9, "миллиардах": 1e9, "миллиардам": 1e9, "миллиардом": 1e9, "миллиарду": 1e9, "миллиарде": 1e9,
+    "миллиарда": 1e9, "миллиардов": 1e9, "миллиарды": 1e9, "миллиард": 1e9,
+    "трлн.": 1e12, "трлн": 1e12,
+    "триллионами": 1e12, "триллионах": 1e12, "триллионам": 1e12, "триллионом": 1e12, "триллиону": 1e12, "триллионе": 1e12,
+    "триллиона": 1e12, "триллионов": 1e12, "триллионы": 1e12, "триллион": 1e12,
+    // English abbreviations and words
+    "thousands": 1e3, "thousand": 1e3, "k": 1e3, "K": 1e3,
+    "millions": 1e6, "million": 1e6, "mln": 1e6, "m": 1e6, "M": 1e6,
+    "billions": 1e9, "billion": 1e9, "bn": 1e9, "b": 1e9, "B": 1e9,
+    "trillions": 1e12, "trillion": 1e12, "t": 1e12, "T": 1e12
+  };
+
+  function escapeRegex(str) {
+    return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
+  const LETTER_CLASS = '[a-zA-Zа-яА-ЯёЁ\\u00C0-\u024F]';
+
+  function formatSymbolPattern(sym) {
+    const escaped = escapeRegex(sym);
+    const startsLetter = new RegExp('^' + LETTER_CLASS).test(sym);
+    const endsLetter = new RegExp(LETTER_CLASS + '$').test(sym);
+    const prefix = startsLetter ? `(?<!${LETTER_CLASS})` : '';
+    const suffix = endsLetter ? `(?!${LETTER_CLASS})` : '';
+    return `${prefix}${escaped}${suffix}`;
+  }
 
   const MULTIPLIER_REGEX_STR = Object.keys(MULTIPLIERS)
     .sort((a, b) => b.length - a.length)
-    .map(k => k.replace('.', '\\.'))
+    .map(escapeRegex)
     .join('|');
 
-  const STOP_WORDS_REGEX = /(?:Season|Сезон|Episode|Эпизод|Chapter|Глава|Page|Стр|Year|Год|Place|Место|Rank|Ранг|Pos|Поз|No\.?|№|#|Top|All|Best|Level|Part|Vol|Step|Шаг|v|ver|version)\s*$/i;
+  const STOP_WORDS_REGEX = /(?:Season|Сезон|Episode|Эпизод|Chapter|Глава|Page|Стр|Year|Год|Place|Место|Rank|Ранг|Pos|Поз|No\.?|№|#|Level|Part|Vol|Step|Шаг|v|ver|version)\s*$/i;
 
   const HEADER_KEYWORDS = {
     "USD": ["($)", "(ДОЛЛ)", "USD", "DOLLAR", "DOLLARS", "ПРИЗОВЫЕ", "PRIZEPOOL", "PRIZE", "ПРИЗ", "PRICE ($)", "PRICE (USD)"],
@@ -80,20 +163,30 @@
 
   const CONFLICTING_CODES = new Set(["AMD", "XDR", "TRY_AGAIN", "SET", "GET", "FOR", "AND"]);
 
-  function escapeRegex(str) {
-    return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  }
-
   /**
-   * Builds symbol map merging defaults with user custom currencies
+   * Builds symbol map merging defaults with user custom currencies and filtering by enabled currencies.
    */
-  function buildSymbolMap(customCurrencies = []) {
-    const map = { ...DEFAULT_SYMBOL_MAP };
+  function buildSymbolMap(customCurrencies = [], enabledCurrencies = null) {
+    let baseMap = DEFAULT_SYMBOL_MAP;
+    if (Array.isArray(enabledCurrencies) && enabledCurrencies.length > 0) {
+      const enabledSet = new Set(enabledCurrencies.map(c => typeof c === 'string' ? c.toUpperCase() : ''));
+      baseMap = {};
+      for (const [sym, code] of Object.entries(DEFAULT_SYMBOL_MAP)) {
+        if (enabledSet.has(code.toUpperCase())) {
+          baseMap[sym] = code;
+        }
+      }
+    }
+
+    const map = { ...baseMap };
     if (Array.isArray(customCurrencies)) {
       for (const item of customCurrencies) {
         if (item && item.code && item.symbol) {
-          map[item.symbol] = item.code.toUpperCase();
-          map[item.code.toUpperCase()] = item.code.toUpperCase();
+          const codeUpper = item.code.toUpperCase();
+          if (!enabledCurrencies || enabledCurrencies.length === 0 || enabledCurrencies.map(c => c.toUpperCase()).includes(codeUpper)) {
+            map[item.symbol] = codeUpper;
+            map[codeUpper] = codeUpper;
+          }
         }
       }
     }
@@ -101,18 +194,25 @@
   }
 
   /**
-   * Compiles regular expressions for content script matching
+   * Compiles regular expressions for content script matching with strict boundary safety.
    */
   function buildMatchRegexes(symbolMap = DEFAULT_SYMBOL_MAP) {
     const sortedSymbols = Object.keys(symbolMap).sort((a, b) => b.length - a.length);
-    const currencyCharsPattern = "(?:" + sortedSymbols.map(escapeRegex).join('|') + ")";
+    const currencyCharsPattern = "(?:" + sortedSymbols.map(formatSymbolPattern).join('|') + ")";
     const allCodes = Array.from(new Set(Object.values(symbolMap))).join('|');
 
-    const isOnlyCurrencyRegex = new RegExp(`^\\s*(${currencyCharsPattern}|${allCodes})\\s*$`, 'i');
-    const currencySuffixes = `(?:\\b[A-Z]{3}\\b|${currencyCharsPattern})`;
+    const isOnlyCurrencyRegex = new RegExp(`^\\s*(${sortedSymbols.map(escapeRegex).join('|')}|${allCodes})\\s*$`, 'i');
+    const currencyCodePattern = `(?<!${LETTER_CLASS})(?:${allCodes})(?!${LETTER_CLASS})`;
+    const currencySuffixes = `(?:${currencyCodePattern}|${currencyCharsPattern})`;
+
+    // Strict number pattern that doesn't swallow leading/trailing whitespace or sentence-ending dots:
+    // Matches digits, followed by valid thousands/decimal separators (comma, dot, nbsp, space) followed by digits,
+    // and optional dash notation (,- or .--).
+    const numberPattern = `(?:\\d+(?:(?:[.,\\u00A0\\u202F]|\\s(?!\\s))\\d+)*(?:[,.][-–—]+|[-–—]+)?|[.,]\\d+)`;
 
     // Main scanning regex: prefix + number + multiplier + suffix
-    const regexStr = `((?:\\b[A-Z]{3}\\b|${currencyCharsPattern})\\s*)?([\\s.,\\u00A0\\u202F]*\\d(?:[\\d\\s.,\\u00A0\\u202F]|-(?=[\\s.,]|$)|,(?!-))*)(\\s*(?:${MULTIPLIER_REGEX_STR})(?![a-zA-Zа-яА-ЯёЁ])[.]?)?(\\s*${currencySuffixes})?`;
+    // Notice: prefix must ONLY match valid currency codes or symbols, NEVER arbitrary 3-letter words like "for", "and", "the"!
+    const regexStr = `((?:${currencyCodePattern}|${currencyCharsPattern})\\s*)?(${numberPattern})(\\s*(?:${MULTIPLIER_REGEX_STR})(?!${LETTER_CLASS}))?(\\s*${currencySuffixes})?`;
 
     return {
       isOnlyCurrencyRegex,
@@ -123,7 +223,7 @@
   }
 
   /**
-   * Detects currency code from prefix or suffix tokens
+   * Detects currency code from prefix or suffix tokens safely without false positives
    */
   function detectCurrency(prefix = '', suffix = '', symbolMap = DEFAULT_SYMBOL_MAP, assumeDollarIsUSD = true) {
     const p = (prefix || '').trim();
@@ -133,7 +233,11 @@
       return "CZK";
     }
 
-    const cleanToken = (str) => str.replace(/[\d\s.,\u00A0\u202F]/g, "").trim();
+    const cleanToken = (str) => str
+      .replace(/[\d\s.,\u00A0\u202F]/g, "")
+      .replace(/^[\(\[\{"'«]+|[\)\]\}"'»:]+$/g, "")
+      .trim();
+
     const tokens = [cleanToken(p), cleanToken(s)].filter(Boolean);
 
     for (const t of tokens) {
@@ -150,13 +254,6 @@
         if (symbolMap[upper] === "USD" && upper === "$" && !assumeDollarIsUSD) continue;
         return symbolMap[upper];
       }
-
-      for (const key in symbolMap) {
-        if (t.includes(key)) {
-          if (symbolMap[key] === "USD" && key === "$" && !assumeDollarIsUSD) continue;
-          return symbolMap[key];
-        }
-      }
     }
 
     return null;
@@ -165,20 +262,20 @@
   /**
    * Parse various localized number representations into a float.
    */
-  function parseNumber(rawStr) {
+  function parseNumber(rawStr, currencyCode = null) {
     if (!rawStr || typeof rawStr !== 'string') return NaN;
 
     let clean = rawStr.replace(/[\u00A0\u202F\u2009]/g, ' ').trim();
 
     // Remove trailing dash notation like ",-" or ".--" or ",--"
-    clean = clean.replace(/[,.][\s-]*$/, '').trim();
+    clean = clean.replace(/[,.][\s-–—]*$/, '').trim();
 
-    // If starts with space or unwanted punctuation
+    // Remove leading/trailing non-numeric punctuation except dot/comma
     clean = clean.replace(/^[^\d.,]+/, '').replace(/[^\d.,]+$/, '');
 
     if (!clean || !/\d/.test(clean)) return NaN;
 
-    // Both comma and dot present
+    // Both comma and dot present: e.g. 1,234.56 or 1.234,56
     if (clean.includes(',') && clean.includes('.')) {
       const lastComma = clean.lastIndexOf(',');
       const lastDot = clean.lastIndexOf('.');
@@ -194,7 +291,7 @@
       const parts = clean.split(',');
       if (parts.length > 2) {
         // Multiple commas: e.g. 1,000,000 -> thousands separators
-        clean = parts.join('');
+        clean = parts.join('').replace(/\s+/g, '');
       } else if (parts.length === 2) {
         const [intPart, decPart] = parts;
         const cleanInt = intPart.replace(/\s+/g, '');
@@ -209,11 +306,16 @@
       const parts = clean.split('.');
       if (parts.length > 2) {
         // Multiple dots: e.g. 1.000.000 -> thousands separators
-        clean = parts.join('');
+        clean = parts.join('').replace(/\s+/g, '');
       } else if (parts.length === 2) {
         const [intPart, decPart] = parts;
         const cleanInt = intPart.replace(/\s+/g, '');
-        clean = cleanInt + '.' + decPart;
+        const isEuropeanCurrency = currencyCode && ["EUR", "CZK", "PLN", "RUB", "KZT", "BYN", "UAH"].includes(currencyCode.toUpperCase());
+        if (decPart.length === 3 && cleanInt.length >= 1 && cleanInt.length <= 3 && !clean.includes(' ') && isEuropeanCurrency) {
+          clean = cleanInt + decPart;
+        } else {
+          clean = cleanInt + '.' + decPart;
+        }
       }
     } else {
       // No dot or comma, only spaces e.g. 1 000 000
@@ -230,9 +332,14 @@
   function parseMultiplier(multiplierStr) {
     if (!multiplierStr) return 1;
     const clean = multiplierStr.replace(/[^a-zA-Zа-яА-ЯёЁ]/g, "").toLowerCase();
+    if (!clean) return 1;
+    if (MULTIPLIERS[clean]) return MULTIPLIERS[clean];
     const factorKey = Object.keys(MULTIPLIERS)
       .sort((a, b) => b.length - a.length)
-      .find(k => clean.startsWith(k.toLowerCase()));
+      .find(k => {
+        const cleanK = k.replace(/[^a-zA-Zа-яА-ЯёЁ]/g, "").toLowerCase();
+        return clean === cleanK || clean.startsWith(cleanK);
+      });
     return factorKey ? MULTIPLIERS[factorKey] : 1;
   }
 
@@ -253,14 +360,43 @@
   }
 
   /**
-   * Formats converted RUB value according to settings
+   * Universal currency formatting supporting any target currency,
+   * customizable thousands & decimal separators, smart mode thresholds, and slang styles.
    */
-  function formatRUB(val, options = {}) {
+  function formatCurrency(val, targetCurrency = "RUB", options = {}) {
     if (typeof val !== 'number' || isNaN(val)) return "";
 
     const r = options.rounding || '0';
     const dir = options.roundingDirection || 'up';
-    const tSep = options.separator || ' ';
+    const lang = options.language || 'ru';
+
+    // Support new separated settings with fallback to legacy options.separator
+    let tSep = options.thousandSeparator;
+    let dSep = options.decimalSeparator;
+
+    if (tSep === undefined) {
+      if (options.separator === ".") {
+        tSep = ".";
+        dSep = dSep || ",";
+      } else if (options.separator === ",") {
+        tSep = ",";
+        dSep = dSep || ".";
+      } else if (options.separator === " ") {
+        tSep = " ";
+        dSep = dSep || ",";
+      } else {
+        tSep = lang === 'en' ? "," : " ";
+        dSep = dSep || (lang === 'en' ? "." : ",");
+      }
+    }
+    if (dSep === undefined) {
+      dSep = tSep === "." ? "," : (tSep === "," ? "." : (lang === 'en' ? "." : ","));
+    }
+
+    const smartThreshold = typeof options.smartThreshold === 'number'
+      ? options.smartThreshold
+      : (parseInt(options.smartThreshold, 10) || 100000);
+    const smartStyle = options.smartStyle || 'classic'; // 'classic' | 'slang'
 
     const applyRound = (v) => {
       if (dir === 'up') return Math.ceil(v);
@@ -270,19 +406,27 @@
 
     let num = val;
     let suffix = "";
+    let isSmartAbbreviated = false;
 
     if (r === 'smart') {
       const roundedInt = applyRound(num);
-      if (roundedInt >= 1e9) {
-        num = (num / 1e9);
-        suffix = " млрд";
-      } else if (roundedInt >= 1e6) {
-        num = (num / 1e6);
-        suffix = " млн";
-      } else if (roundedInt >= 1e3) {
-        num = (num / 1e3);
-        suffix = " тыс.";
+      if (roundedInt >= smartThreshold) {
+        isSmartAbbreviated = true;
+        if (roundedInt >= 1e12) {
+          num = num / 1e12;
+          suffix = smartStyle === 'slang' ? "кккк" : (lang === 'en' ? " T" : " трлн");
+        } else if (roundedInt >= 1e9) {
+          num = num / 1e9;
+          suffix = smartStyle === 'slang' ? "ккк" : (lang === 'en' ? " B" : " млрд");
+        } else if (roundedInt >= 1e6) {
+          num = num / 1e6;
+          suffix = smartStyle === 'slang' ? "кк" : (lang === 'en' ? " M" : " млн");
+        } else if (roundedInt >= 1e3) {
+          num = num / 1e3;
+          suffix = smartStyle === 'slang' ? "к" : (lang === 'en' ? " k" : " тыс.");
+        }
       } else {
+        // Below smart threshold: format as full integer number
         num = roundedInt;
       }
     } else if (r === '0') {
@@ -292,17 +436,14 @@
     }
 
     let numStr;
-    if (r === 'smart') {
-      if (suffix === " млрд" || suffix === " млн") {
-        numStr = num.toFixed(2);
-      } else if (suffix === " тыс.") {
-        numStr = num.toFixed(1);
-      } else {
-        numStr = num.toFixed(0);
-      }
+    if (isSmartAbbreviated) {
+      // Smart abbreviation: format up to 2 decimal places and strip redundant trailing zeros
+      let s = num.toFixed(2);
+      s = s.replace(/\.00$/, '').replace(/(\.\d)0$/, '$1');
+      numStr = s;
     } else if (r === '2') {
       numStr = num.toFixed(2);
-    } else if (r === '0') {
+    } else if (r === '0' || (r === 'smart' && !isSmartAbbreviated)) {
       numStr = num.toFixed(0);
     } else {
       numStr = Math.round(num * 100) / 100 === num ? num.toString() : num.toFixed(2);
@@ -312,28 +453,61 @@
     let intPart = parts[0];
     const decPart = parts.length > 1 ? parts[1] : "";
 
-    const dSep = tSep === "." ? "," : (tSep === "," ? "." : ",");
-    const actualTSep = tSep;
-
-    intPart = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, actualTSep);
+    if (tSep) {
+      intPart = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, tSep);
+    }
 
     let res = intPart;
-    if (decPart && decPart !== "00") {
+    if (decPart) {
       res += dSep + decPart;
     }
 
-    return res + suffix + " ₽";
+    if (suffix) {
+      res += suffix;
+    }
+
+    const sym = CURRENCY_SYMBOLS[targetCurrency] || targetCurrency;
+    const isPrefix = PREFIX_SYMBOL_CURRENCIES.has(targetCurrency);
+
+    if (isPrefix) {
+      return sym + res;
+    } else {
+      return res + " " + sym;
+    }
+  }
+
+  /**
+   * Backward-compatible RUB formatter calling formatCurrency
+   */
+  function formatRUB(val, options = {}) {
+    return formatCurrency(val, "RUB", options);
+  }
+
+  /**
+   * Formats hover tooltip without 'Оригинал:' or '=':
+   * e.g. "$100 (89.50 ₽)" or "100 € ($1.08)"
+   */
+  function formatTooltip(originalDisplay, originalCurrency, targetCurrency, rates, options = {}) {
+    if (!rates || !originalCurrency || !targetCurrency) return originalDisplay;
+    const rate = convert(1, originalCurrency, targetCurrency, rates);
+    if (isNaN(rate)) return originalDisplay;
+
+    const dSep = options.decimalSeparator || (options.language === 'en' ? '.' : ',');
+    const formattedRate = rate >= 10 ? rate.toFixed(2) : (rate >= 1 ? rate.toFixed(2) : rate.toFixed(4));
+    const localizedRate = formattedRate.replace('.', dSep);
+
+    const sym = CURRENCY_SYMBOLS[targetCurrency] || targetCurrency;
+    const isPrefix = PREFIX_SYMBOL_CURRENCIES.has(targetCurrency);
+    const rateDisplay = isPrefix ? `${sym}${localizedRate}` : `${localizedRate} ${sym}`;
+
+    return `${originalDisplay} (${rateDisplay})`;
   }
 
   /**
    * Checks if candidate match should be skipped (e.g. stop words, years, IP, etc.)
    */
   function shouldSkipMatch(textBefore, textAfter, amount, hasExplicitSymbol, minAmount = 1) {
-    if (STOP_WORDS_REGEX.test(textBefore)) return true;
-
-    if (hasExplicitSymbol && Number.isInteger(amount) && amount < 10) {
-      if (/^\s+[A-Z][a-z]/.test(textAfter)) return true;
-    }
+    if (!hasExplicitSymbol && STOP_WORDS_REGEX.test(textBefore)) return true;
 
     if (!hasExplicitSymbol) {
       if (amount < 100) return true;
@@ -365,6 +539,8 @@
 
   return {
     DEFAULT_SYMBOL_MAP,
+    CURRENCY_SYMBOLS,
+    PREFIX_SYMBOL_CURRENCIES,
     MULTIPLIERS,
     buildSymbolMap,
     buildMatchRegexes,
@@ -372,8 +548,11 @@
     parseNumber,
     parseMultiplier,
     convert,
+    formatCurrency,
     formatRUB,
+    formatTooltip,
     shouldSkipMatch,
     checkHeaderForCurrency
   };
 });
+
