@@ -1,6 +1,11 @@
 // @ts-check
 /** Service worker entry: wires Chrome events to CurrencyExt.rateService. */
-importScripts('../shared/currencies.js', '../shared/storage.js', 'rate_service.js');
+importScripts(
+  '../shared/currencies.js',
+  '../shared/providers.js',
+  '../shared/storage.js',
+  'rate_service.js'
+);
 
 const swExt = /** @type {any} */ (globalThis).CurrencyExt;
 const service = swExt.rateService.create({
@@ -8,6 +13,8 @@ const service = swExt.rateService.create({
     fetch(url, init),
   storage: swExt.storage,
   alarms: chrome.alarms,
+  providers: swExt.providers,
+  permissions: chrome.permissions,
   logger: console
 });
 

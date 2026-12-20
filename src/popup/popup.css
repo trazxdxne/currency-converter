@@ -5,11 +5,13 @@ html {
 body {
   width: 375px;
   min-width: 375px;
+  max-height: 600px;
   margin: 0;
   padding: 14px;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
   box-sizing: border-box;
-  background-color: var(--card-bg);
+  background-color: var(--bg-color);
 }
 
 .popup-container {
@@ -92,6 +94,7 @@ body {
   border: 1px solid var(--border-color);
   border-radius: 12px;
   background: var(--card-bg);
+  box-shadow: var(--shadow-sm);
 }
 
 /* Current Website Pause / Resume Card */
@@ -343,6 +346,20 @@ body {
 .result-data {
   display: flex;
   flex-direction: column;
+  min-width: 0;
+}
+
+.result-rate-hint {
+  font-size: 10px;
+  color: var(--text-muted);
+  margin-top: 1px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.result-rate-hint:empty {
+  display: none;
 }
 
 .result-label {
@@ -395,9 +412,37 @@ body {
 .sync-source {
   font-size: 10px;
   color: var(--text-dim);
+  text-align: left;
+}
+
+.sync-source-btn {
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  transition: color var(--duration) ease;
+}
+
+.sync-source-btn:hover {
+  color: var(--primary-color);
+  text-decoration: underline;
 }
 
 .sync-source:empty {
+  display: none;
+}
+
+.popup-error-banner {
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--danger-bg);
+  border: 1px solid var(--danger-border);
+  color: var(--danger-text);
+  font-size: 11px;
+  line-height: 1.3;
+}
+
+.popup-error-banner[hidden] {
   display: none;
 }
 
@@ -405,10 +450,10 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 3px 8px;
+  padding: 4px 9px;
   border-radius: var(--radius-sm);
-  border: 1px solid transparent;
-  background: transparent;
+  border: 1px solid var(--border-color);
+  background: var(--card-bg);
   color: var(--text-muted);
   font-size: 11px;
   font-weight: 600;
@@ -416,20 +461,44 @@ body {
   transition: all var(--duration) ease;
 }
 
-.btn-sync:hover {
+.btn-sync:hover:not(:disabled) {
   background: var(--surface-soft);
+  border-color: var(--control-border);
   color: var(--primary-color);
+}
+
+.btn-sync:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
 .footer-links {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  padding-top: 4px;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
   border-top: 1px solid var(--border-color);
 }
 
+.attribution-link {
+  font-size: 10px;
+  color: var(--text-dim);
+  text-decoration: none;
+  transition: color var(--duration) ease;
+}
+
+.attribution-link:hover {
+  color: var(--primary-color);
+  text-decoration: underline;
+}
+
+.attribution-link[hidden] {
+  display: none;
+}
+
 .version-badge {
+  margin-left: auto;
   font-size: 10px;
   color: var(--text-dim);
   font-family: var(--font-mono);

@@ -9,7 +9,11 @@
     typeof module === 'object' && module.exports
       ? require('./currencies.js')
       : /** @type {any} */ (root.CurrencyExt?.currencies);
-  const api = factory(currencies);
+  const providers =
+    typeof module === 'object' && module.exports
+      ? require('./providers.js')
+      : /** @type {any} */ (root.CurrencyExt?.providers);
+  const api = factory(currencies, providers);
   if (typeof module === 'object' && module.exports) {
     module.exports = api;
   }
@@ -20,10 +24,12 @@
   /** @type {typeof globalThis & { CurrencyExt?: Record<string, unknown> }} */ (
     typeof globalThis !== 'undefined' ? globalThis : this
   ),
-  (/** @type {any} */ Currencies) => {
-    const SCHEMA_VERSION = 2;
+  (/** @type {any} */ Currencies, /** @type {any} */ Providers) => {
+    const SCHEMA_VERSION = 3;
     const TARGET_OPTIONS_TAB_KEY = 'targetOptionsTab';
     const APP_ID_LOCAL_KEY = 'appId';
+    const PROVIDER_SECRETS_KEY = 'providerSecrets';
+    const LAST_RATE_ERROR_KEY = 'lastRateError';
 
     /**
      * @typedef {Object} CustomCurrency
@@ -50,6 +56,8 @@
      * @property {string[]} ignoredSites
      * @property {'system' | 'light' | 'dark'} theme
      * @property {'ru' | 'en'} language
+     * @property {string} rateProvider
+     * @property {Record<string, any>} customApiConfig
      * @property {CustomCurrency[]} customCurrencies
      * @property {string[]} enabledCurrencies
      */
@@ -87,12 +95,20 @@
       ignoredSites: [],
       theme: 'system',
       language: 'ru',
+      rateProvider: 'auto',
+      customApiConfig: { ...Providers.DEFAULT_CUSTOM_CONFIG },
       customCurrencies: [],
       enabledCurrencies: [...Currencies.DEFAULT_ENABLED_CURRENCIES]
     });
 
     const ALLOWED_SYNC_KEYS = new Set(Object.keys(DEFAULT_SETTINGS));
-    const NON_CONTENT_SYNC_KEYS = new Set(['schemaVersion', 'theme', 'refreshInterval']);
+    const NON_CONTENT_SYNC_KEYS = new Set([
+      'schemaVersion',
+      'theme',
+      'refreshInterval',
+      'rateProvider',
+      'customApiConfig'
+    ]);
 
     /**
      * Resolves legacy `separator` setting into separated thousand and decimal separators.
@@ -294,6 +310,8 @@
         assumeDollarIsUSD: raw.assumeDollarIsUSD !== false,
         theme: ['system', 'light', 'dark'].includes(raw.theme) ? raw.theme : 'system',
         language: raw.language === 'en' ? 'en' : 'ru',
+        rateProvider: Providers.isValidProviderId(raw.rateProvider) ? raw.rateProvider : 'auto',
+        customApiConfig: Providers.sanitizeCustomConfig(raw.customApiConfig),
         ...collections
       };
     }
@@ -394,7 +412,7 @@
       }
 
       /**
-       * Runs idempotent v2.4 -> v2.5 (`schemaVersion: 2`) storage migration.
+       * Runs idempotent v2.4 -> v2.5 -> v3.0 (`schemaVersion: 3`) storage migration.
        */
       async function runMigrations() {
         const port = resolvePort();
@@ -402,25 +420,38 @@
 
         const [syncRaw, localRaw] = await Promise.all([
           port.sync.get(null),
-          port.local.get([APP_ID_LOCAL_KEY])
+          port.local.get([APP_ID_LOCAL_KEY, PROVIDER_SECRETS_KEY])
         ]);
 
         const prevVersion = Number(syncRaw.schemaVersion) || 1;
         const legacySyncAppId = typeof syncRaw.appId === 'string' ? syncRaw.appId.trim() : '';
         const existingLocalAppId = typeof localRaw.appId === 'string' ? localRaw.appId.trim() : '';
+        const existingSecrets = sanitizeSecretsMap(localRaw[PROVIDER_SECRETS_KEY]);
 
-        if (legacySyncAppId && !existingLocalAppId) {
-          await port.local.set({ [APP_ID_LOCAL_KEY]: legacySyncAppId });
+        const oxrSecret =
+          existingSecrets.openexchangerates || existingLocalAppId || legacySyncAppId || '';
+        const nextSecrets = oxrSecret
+          ? { ...existingSecrets, openexchangerates: oxrSecret }
+          : { ...existingSecrets };
+
+        /** @type {Record<string, unknown>} */
+        const localPatch = { [PROVIDER_SECRETS_KEY]: nextSecrets };
+        if (oxrSecret && !existingLocalAppId) {
+          localPatch[APP_ID_LOCAL_KEY] = oxrSecret;
         }
+        await port.local.set(localPatch);
 
         const draft = { ...syncRaw };
-        if (prevVersion < SCHEMA_VERSION) {
+        if (prevVersion < 2) {
           if (draft.minimumAmount === 1 || draft.minimumAmount === undefined) {
             draft.minimumAmount = DEFAULT_SETTINGS.minimumAmount;
           }
           if (draft.throttleMs === 500 || draft.throttleMs === undefined) {
             draft.throttleMs = DEFAULT_SETTINGS.throttleMs;
           }
+        }
+        if (prevVersion < SCHEMA_VERSION && !draft.rateProvider && oxrSecret) {
+          draft.rateProvider = 'openexchangerates';
         }
 
         const normalized = normalizeSettingsRecord(draft);
@@ -432,11 +463,75 @@
         }
       }
 
+      /**
+       * @param {unknown} raw
+       * @returns {Record<string, string>}
+       */
+      function sanitizeSecretsMap(raw) {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+        /** @type {Record<string, string>} */
+        const clean = {};
+        for (const [k, v] of Object.entries(raw)) {
+          if (typeof v === 'string') {
+            const trimmed = v.trim();
+            if (trimmed) clean[k] = trimmed;
+          }
+        }
+        return clean;
+      }
+
+      async function getProviderSecrets() {
+        const port = resolvePort();
+        if (!port) return {};
+        try {
+          const localData = await port.local.get([PROVIDER_SECRETS_KEY, APP_ID_LOCAL_KEY]);
+          const map = sanitizeSecretsMap(localData[PROVIDER_SECRETS_KEY]);
+          if (!map.openexchangerates && typeof localData.appId === 'string') {
+            const trimmed = localData.appId.trim();
+            if (trimmed) map.openexchangerates = trimmed;
+          }
+          return map;
+        } catch (err) {
+          warnStorageError('getProviderSecrets', err);
+          return {};
+        }
+      }
+
+      /**
+       * @param {string} providerId
+       * @param {string} rawSecret
+       */
+      async function saveProviderSecret(providerId, rawSecret) {
+        const port = resolvePort();
+        if (!port || typeof providerId !== 'string' || !providerId.trim()) return;
+        const id = providerId.trim();
+        const clean = typeof rawSecret === 'string' ? rawSecret.trim() : '';
+        const current = await getProviderSecrets();
+        /** @type {Record<string, string>} */
+        const next = { ...current };
+        if (clean) next[id] = clean;
+        else delete next[id];
+        /** @type {Record<string, unknown>} */
+        const patch = { [PROVIDER_SECRETS_KEY]: next };
+        if (id === 'openexchangerates') {
+          patch[APP_ID_LOCAL_KEY] = clean;
+        }
+        await port.local.set(patch);
+      }
+
+      /** @param {string} providerId */
+      async function getProviderSecret(providerId) {
+        const secrets = await getProviderSecrets();
+        return secrets[providerId] || '';
+      }
+
       async function getAppId() {
         const port = resolvePort();
         if (!port) return '';
         try {
-          const localData = await port.local.get([APP_ID_LOCAL_KEY]);
+          const localData = await port.local.get([PROVIDER_SECRETS_KEY, APP_ID_LOCAL_KEY]);
+          const secrets = sanitizeSecretsMap(localData[PROVIDER_SECRETS_KEY]);
+          if (secrets.openexchangerates) return secrets.openexchangerates;
           if (typeof localData.appId === 'string') {
             return localData.appId.trim();
           }
@@ -452,10 +547,7 @@
        * @param {string} rawAppId
        */
       async function saveAppId(rawAppId) {
-        const port = resolvePort();
-        if (!port) return;
-        const clean = typeof rawAppId === 'string' ? rawAppId.trim() : '';
-        await port.local.set({ [APP_ID_LOCAL_KEY]: clean });
+        await saveProviderSecret('openexchangerates', rawAppId);
       }
 
       async function getRates() {
@@ -464,18 +556,25 @@
           return {
             rates: { ...Currencies.FALLBACK_RATES },
             lastUpdated: 0,
-            source: 'default'
+            source: 'default',
+            lastError: null
           };
         }
         try {
-          const localData = await port.local.get(['rates', 'lastUpdated', 'rateSource']);
+          const localData = await port.local.get([
+            'rates',
+            'lastUpdated',
+            'rateSource',
+            LAST_RATE_ERROR_KEY
+          ]);
           const validRates = sanitizeStoredRates(localData.rates);
           return {
             rates: validRates
               ? { ...Currencies.FALLBACK_RATES, ...validRates }
               : { ...Currencies.FALLBACK_RATES },
             lastUpdated: validRates ? Number(localData.lastUpdated) || 0 : 0,
-            source: validRates ? String(localData.rateSource || 'api') : 'default'
+            source: validRates ? String(localData.rateSource || 'api') : 'default',
+            lastError: localData[LAST_RATE_ERROR_KEY] || null
           };
         } catch (err) {
           if (isContextInvalidatedError(err)) throw err;
@@ -483,7 +582,8 @@
           return {
             rates: { ...Currencies.FALLBACK_RATES },
             lastUpdated: 0,
-            source: 'default'
+            source: 'default',
+            lastError: null
           };
         }
       }
@@ -498,7 +598,19 @@
         await port.local.set({
           rates,
           lastUpdated: Date.now(),
-          rateSource: source
+          rateSource: source,
+          [LAST_RATE_ERROR_KEY]: null
+        });
+      }
+
+      /**
+       * @param {{ code: string, provider?: string, status?: number } | null} errorInfo
+       */
+      async function saveRateError(errorInfo) {
+        const port = resolvePort();
+        if (!port) return;
+        await port.local.set({
+          [LAST_RATE_ERROR_KEY]: errorInfo ? { ...errorInfo, at: Date.now() } : null
         });
       }
 
@@ -585,8 +697,12 @@
         runMigrations,
         getAppId,
         saveAppId,
+        getProviderSecrets,
+        getProviderSecret,
+        saveProviderSecret,
         getRates,
         saveRates,
+        saveRateError,
         setTargetOptionsTab,
         consumeTargetOptionsTab,
         onContentRelevantChange

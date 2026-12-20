@@ -1,14 +1,16 @@
 {
   "manifest_version": 3,
-  "name": "Currency to RUB Converter",
-  "version": "2.5.0",
+  "name": "Currency Converter",
+  "version": "3.0.0",
   "description": "Automatically converts prices on web pages into your chosen currency.",
   "permissions": ["storage", "alarms", "activeTab"],
   "host_permissions": [
-    "https://openexchangerates.org/*",
+    "https://cdn.jsdelivr.net/*",
+    "https://latest.currency-api.pages.dev/*",
     "https://open.er-api.com/*",
-    "https://api.exchangerate-api.com/*"
+    "https://api.frankfurter.dev/*"
   ],
+  "optional_host_permissions": ["https://*/*"],
   "icons": {
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",
@@ -24,6 +26,7 @@
       "match_about_blank": true,
       "js": [
         "src/shared/currencies.js",
+        "src/shared/providers.js",
         "src/shared/storage.js",
         "src/shared/converter.js",
         "src/content/dom_scanner.js",

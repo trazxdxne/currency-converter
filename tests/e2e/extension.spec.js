@@ -90,6 +90,29 @@ test.describe('Unpacked MV3 Extension E2E', () => {
 
     await context.route('https://**/*', (route) => {
       const url = route.request().url();
+      if (url.includes('cdn.jsdelivr.net') || url.includes('currency-api.pages.dev')) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            date: '2026-12-20',
+            usd: Object.fromEntries(
+              Object.entries(DETERMINISTIC_RATES).map(([k, v]) => [k.toLowerCase(), v])
+            )
+          })
+        });
+      }
+      if (url.includes('api.frankfurter.dev')) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify(
+            Object.entries(DETERMINISTIC_RATES)
+              .filter(([k]) => k !== 'USD')
+              .map(([quote, rate]) => ({ date: '2026-12-20', base: 'USD', quote, rate }))
+          )
+        });
+      }
       if (
         url.includes('openexchangerates.org') ||
         url.includes('open.er-api.com') ||
@@ -112,8 +135,29 @@ test.describe('Unpacked MV3 Extension E2E', () => {
 
     await sw.evaluate(async (rates) => {
       const ext = /** @type {any} */ (globalThis).CurrencyExt;
+      // Keep E2E deterministic by intercepting SW fetch regardless of onInstalled race timing.
+      globalThis.fetch = async (/** @type {any} */ input) => {
+        const url = String(input);
+        let body = {};
+        if (url.includes('cdn.jsdelivr.net') || url.includes('currency-api.pages.dev')) {
+          body = {
+            date: '2026-12-20',
+            usd: Object.fromEntries(Object.entries(rates).map(([k, v]) => [k.toLowerCase(), v]))
+          };
+        } else if (url.includes('api.frankfurter.dev')) {
+          body = Object.entries(rates)
+            .filter(([k]) => k !== 'USD')
+            .map(([quote, rate]) => ({ date: '2026-12-20', base: 'USD', quote, rate }));
+        } else {
+          body = { rates };
+        }
+        return new Response(JSON.stringify(body), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' }
+        });
+      };
       await ext.storage.runMigrations();
-      await ext.storage.saveRates(rates, 'public_api');
+      await ext.storage.saveRates(rates, 'fawazahmed0');
     }, DETERMINISTIC_RATES);
   });
 
@@ -180,7 +224,8 @@ test.describe('Unpacked MV3 Extension E2E', () => {
     await expect(shopPage.locator('#dynamicDeal .cur-conv-wrap')).toHaveCount(0);
     await expect(shopPage.locator('#usdItem .cur-conv-rub')).toContainText('9 000 ₽');
 
-    // Masked local-only appId secret
+    // Masked local-only API key secret under a keyed provider preset
+    await optionsPage.locator('#rateProvider').selectOption('openexchangerates');
     const appIdInput = optionsPage.locator('#appId');
     await expect(appIdInput).toHaveAttribute('type', 'password');
     await appIdInput.fill('e2e-local-app-id');
@@ -193,11 +238,26 @@ test.describe('Unpacked MV3 Extension E2E', () => {
 
     const storageSnapshot = await optionsPage.evaluate(async () => {
       const syncRaw = await chrome.storage.sync.get(null);
-      const localRaw = await chrome.storage.local.get(['appId']);
-      return { syncHasAppId: Object.hasOwn(syncRaw, 'appId'), localAppId: localRaw.appId };
+      const localRaw = await chrome.storage.local.get(['appId', 'providerSecrets']);
+      return {
+        syncHasAppId: Object.hasOwn(syncRaw, 'appId'),
+        localAppId: localRaw.appId,
+        secretOxr: localRaw.providerSecrets?.openexchangerates
+      };
     });
     expect(storageSnapshot.syncHasAppId).toBe(false);
     expect(storageSnapshot.localAppId).toBe('e2e-local-app-id');
+    expect(storageSnapshot.secretOxr).toBe('e2e-local-app-id');
+
+    // Custom API builder toggles cleanly
+    await optionsPage.locator('#rateProvider').selectOption('custom');
+    await expect(optionsPage.locator('#customApiBuilder')).toBeVisible();
+    await optionsPage.locator('#rateProvider').selectOption('auto');
+    await expect(optionsPage.locator('#customApiBuilder')).toBeHidden();
+
+    // Dynamic version badge matches manifest v3.0.0
+    await expect(optionsPage.locator('#optionsVersionBadge')).toHaveText('v3.0.0');
+    await expect(popupPage.locator('#versionBadge')).toHaveText('v3.0.0');
 
     // Tab 1 All (enables AMD with hardware filter), Clear ([]), and Reset (15 defaults)
     await optionsPage.locator('#tab-general').click();

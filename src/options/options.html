@@ -14,7 +14,10 @@
       <div class="header-brand">
         <div class="header-badge" id="optionsBrandBadge" aria-hidden="true">₽</div>
         <div>
-          <h1 data-i18n="title">Конвертер валют</h1>
+          <div class="header-title-row">
+            <h1 data-i18n="title">Конвертер валют</h1>
+            <span class="header-version font-mono" id="optionsVersionBadge">v3.0.0</span>
+          </div>
           <p class="header-desc" data-i18n="options">Настройки</p>
         </div>
       </div>
@@ -368,39 +371,24 @@
             <button type="button" id="addCurrencyBtn" class="btn btn-secondary btn-small" data-i18n="addCurr">+ Добавить валюту</button>
           </div>
 
-          <!-- Rate Feeds & Local Secret API Key Card (Q10) -->
-          <div class="card settings-card">
-            <h3 class="card-title">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                <path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/>
-                <path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/>
-                <path d="M18 12a2 2 0 0 0 0 4h4v-4Z"/>
-              </svg>
-              <span data-i18n="feedSyncTitle">Источники курсов и расписание</span>
-            </h3>
+          <!-- Rate Feeds, API Key Presets & BYO Custom API Card -->
+          <div class="card settings-card" id="rateFeedsCard">
+            <div class="card-header-group">
+              <h3 class="card-title">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/>
+                  <path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/>
+                  <path d="M18 12a2 2 0 0 0 0 4h4v-4Z"/>
+                </svg>
+                <span data-i18n="feedSyncTitle">Источники курсов и расписание</span>
+              </h3>
+              <p class="card-subtitle" data-i18n="feedSyncSub">Открытые шлюзы без ключа, платные API или собственный JSON-сервис</p>
+            </div>
 
             <div class="form-grid">
               <div class="form-group">
-                <label for="appId" data-i18n="appIdLabel">OpenExchangeRates App ID (локально):</label>
-                <div class="password-input-group">
-                  <input
-                    type="password"
-                    id="appId"
-                    class="font-mono"
-                    placeholder="1a2b3c4d5e6f..."
-                    autocomplete="off"
-                    spellcheck="false"
-                  >
-                  <button
-                    type="button"
-                    id="toggleAppIdBtn"
-                    class="btn-password-toggle"
-                    aria-pressed="false"
-                    data-i18n="showAppId"
-                  >
-                    Показать ключ
-                  </button>
-                </div>
+                <label for="rateProvider" data-i18n="providerSelectLabel">Источник курсов:</label>
+                <select id="rateProvider"></select>
               </div>
 
               <div class="form-group">
@@ -414,13 +402,314 @@
               </div>
             </div>
 
-            <p class="hint full-width-hint">
-              <span data-i18n="appIdHintPrefix">Бесплатный ключ на </span><a
-                href="https://openexchangerates.org/signup"
+            <!-- Active Provider Metadata & Test Bar -->
+            <div class="provider-meta-bar" id="providerMetaBar">
+              <div class="provider-meta-info">
+                <span class="badge badge-active" id="providerTierBadge">AUTO</span>
+                <span class="provider-meta-text font-mono" id="providerMetaCoverage"></span>
+                <span class="provider-meta-text font-mono" id="providerMetaCadence"></span>
+                <a
+                  id="providerDocsLink"
+                  class="provider-link"
+                  href="https://github.com/fawazahmed0/exchange-api"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-i18n="providerDocsLink"
+                >Документация</a>
+                <a
+                  id="providerSignupLink"
+                  class="provider-link"
+                  href="https://openexchangerates.org/signup"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-i18n="providerSignupLink"
+                  hidden
+                >Получить ключ</a>
+              </div>
+              <button
+                type="button"
+                id="testProviderBtn"
+                class="btn btn-secondary btn-small"
+                data-i18n="testConnectionBtn"
+              >
+                Проверить соединение
+              </button>
+            </div>
+
+            <div class="provider-test-status font-mono" id="providerTestStatus" role="status" aria-live="polite" hidden></div>
+
+            <p class="hint permission-hint" id="providerPermissionNotice" hidden></p>
+
+            <!-- Contextual Masked Local-Only API Key Input -->
+            <div class="form-group" id="providerKeyGroup" hidden>
+              <label for="appId" id="providerKeyLabel" data-i18n="appIdLabel">OpenExchangeRates App ID (локально):</label>
+              <div class="password-input-group">
+                <input
+                  type="password"
+                  id="appId"
+                  class="font-mono"
+                  placeholder="API key..."
+                  autocomplete="off"
+                  spellcheck="false"
+                >
+                <button
+                  type="button"
+                  id="toggleAppIdBtn"
+                  class="btn-password-toggle"
+                  aria-pressed="false"
+                  data-i18n="showAppId"
+                >
+                  Показать ключ
+                </button>
+              </div>
+              <p class="hint" data-i18n="providerKeyHint">Хранится только на этом устройстве и никогда не синхронизируется.</p>
+            </div>
+
+            <!-- Bring Your Own API Builder -->
+            <div class="custom-api-builder" id="customApiBuilder" hidden>
+              <div class="custom-api-head">
+                <h4 data-i18n="customApiTitle">Конструктор своего API (JSON без eval)</h4>
+              </div>
+
+              <div class="currency-presets-row custom-templates-row" id="customTemplatesRow">
+                <span class="presets-label" data-i18n="customTemplatesLabel">Шаблоны:</span>
+              </div>
+
+              <div class="form-grid">
+                <div class="form-group">
+                  <label for="customApiName" data-i18n="customNameLabel">Название:</label>
+                  <input
+                    type="text"
+                    id="customApiName"
+                    placeholder="My FX Gateway"
+                    data-i18n-placeholder="customNamePlaceholder"
+                    autocomplete="off"
+                  >
+                </div>
+
+                <div class="form-group">
+                  <label for="customApiUrl" data-i18n="customUrlLabel">HTTPS URL:</label>
+                  <input
+                    type="text"
+                    id="customApiUrl"
+                    class="font-mono"
+                    placeholder="https://api.example.com/v1/latest"
+                    data-i18n-placeholder="customUrlPlaceholder"
+                    autocomplete="off"
+                    spellcheck="false"
+                  >
+                </div>
+              </div>
+
+              <div class="form-grid">
+                <div class="form-group">
+                  <label for="customAuthMode" data-i18n="customAuthModeLabel">Авторизация:</label>
+                  <select id="customAuthMode">
+                    <option value="none" data-i18n="authNone">Без ключа</option>
+                    <option value="query" data-i18n="authQuery">Query-параметр</option>
+                    <option value="header_bearer" data-i18n="authBearer">Header: Authorization Bearer</option>
+                    <option value="header_custom" data-i18n="authCustomHeader">Свой HTTP-заголовок</option>
+                  </select>
+                </div>
+
+                <div class="form-group" id="customAuthParamGroup">
+                  <label for="customAuthParam" data-i18n="customAuthParamLabel">Имя параметра / заголовка:</label>
+                  <input
+                    type="text"
+                    id="customAuthParam"
+                    class="font-mono"
+                    placeholder="apikey / X-API-Key"
+                    data-i18n-placeholder="customAuthParamPlaceholder"
+                    autocomplete="off"
+                    spellcheck="false"
+                  >
+                </div>
+              </div>
+
+              <div class="form-grid">
+                <div class="form-group">
+                  <label for="customFormat" data-i18n="customFormatLabel">Формат ответа:</label>
+                  <select id="customFormat">
+                    <option value="map" data-i18n="formatMap">Объект (map): { "USD": 1, "RUB": 83 }</option>
+                    <option value="array" data-i18n="formatArray">Массив: [{ "quote": "RUB", "rate": 83 }]</option>
+                  </select>
+                </div>
+
+                <div class="form-group">
+                  <label for="customRatesPath" data-i18n="customRatesPathLabel">Путь к курсам (dot/bracket):</label>
+                  <input
+                    type="text"
+                    id="customRatesPath"
+                    class="font-mono"
+                    value="rates"
+                    placeholder="rates, data, usd"
+                    data-i18n-placeholder="customRatesPathPlaceholder"
+                    autocomplete="off"
+                    spellcheck="false"
+                  >
+                </div>
+              </div>
+
+              <div class="form-grid" id="customMapFieldsRow">
+                <div class="form-group">
+                  <label for="customValueField" data-i18n="customValueFieldLabel">Поле значения (для вложенных объектов):</label>
+                  <input
+                    type="text"
+                    id="customValueField"
+                    class="font-mono"
+                    placeholder="value / rate"
+                    data-i18n-placeholder="customValueFieldPlaceholder"
+                    autocomplete="off"
+                    spellcheck="false"
+                  >
+                </div>
+
+                <div class="form-group">
+                  <label for="customKeyPrefix" data-i18n="customKeyPrefixLabel">Снять префикс с ключа:</label>
+                  <input
+                    type="text"
+                    id="customKeyPrefix"
+                    class="font-mono"
+                    placeholder="USD"
+                    data-i18n-placeholder="customKeyPrefixPlaceholder"
+                    autocomplete="off"
+                    spellcheck="false"
+                  >
+                </div>
+              </div>
+
+              <div class="form-grid" id="customArrayFieldsRow" hidden>
+                <div class="form-group">
+                  <label for="customCodeField" data-i18n="customCodeFieldLabel">Поле кода валюты (массив):</label>
+                  <input
+                    type="text"
+                    id="customCodeField"
+                    class="font-mono"
+                    value="quote"
+                    autocomplete="off"
+                    spellcheck="false"
+                  >
+                </div>
+
+                <div class="form-group">
+                  <label for="customArrayRateField" data-i18n="customArrayRateFieldLabel">Поле курса (массив):</label>
+                  <input
+                    type="text"
+                    id="customArrayRateField"
+                    class="font-mono"
+                    value="rate"
+                    autocomplete="off"
+                    spellcheck="false"
+                  >
+                </div>
+              </div>
+
+              <div class="form-grid">
+                <div class="form-group">
+                  <label for="customScaleField" data-i18n="customScaleFieldLabel">Поле номинала / делителя:</label>
+                  <input
+                    type="text"
+                    id="customScaleField"
+                    class="font-mono"
+                    placeholder="Nominal / Cur_Scale"
+                    data-i18n-placeholder="customScaleFieldPlaceholder"
+                    autocomplete="off"
+                    spellcheck="false"
+                  >
+                </div>
+
+                <div class="form-group">
+                  <label for="customBaseCurrency" data-i18n="customBaseCurrencyLabel">Базовая валюта:</label>
+                  <input
+                    type="text"
+                    id="customBaseCurrency"
+                    class="font-mono"
+                    value="USD"
+                    maxlength="5"
+                    autocomplete="off"
+                    spellcheck="false"
+                  >
+                </div>
+              </div>
+
+              <div class="form-group">
+                <label for="customBasePath" data-i18n="customBasePathLabel">Путь к базовой валюте в JSON:</label>
+                <input
+                  type="text"
+                  id="customBasePath"
+                  class="font-mono"
+                  placeholder="base / base_code"
+                  data-i18n-placeholder="customBasePathPlaceholder"
+                  autocomplete="off"
+                  spellcheck="false"
+                >
+              </div>
+
+              <div class="checkbox-row">
+                <label class="checkbox-label">
+                  <input type="checkbox" id="customInvertedRates">
+                  <span data-i18n="customInvertedLabel">Обратные курсы (единиц базы за 1 ед. валюты, как в ЦБ РФ)</span>
+                </label>
+              </div>
+
+              <div class="custom-actions-row">
+                <button
+                  type="button"
+                  id="customTestSaveBtn"
+                  class="btn btn-primary btn-small"
+                  data-i18n="customTestAndSaveBtn"
+                >
+                  Запросить доступ и проверить
+                </button>
+              </div>
+            </div>
+
+            <p class="hint full-width-hint" id="providerAttributionHint" hidden>
+              <a
+                href="https://www.exchangerate-api.com"
                 target="_blank"
                 rel="noopener noreferrer"
-              >openexchangerates.org</a><span data-i18n="appIdHintSuffix">. Хранится только локально; если пусто, используется публичный API.</span>
+                data-i18n="rateAttribution"
+              >Rates by ExchangeRate-API</a>
             </p>
+          </div>
+
+          <!-- Settings Backup & Portability Card -->
+          <div class="card settings-card" id="backupCard">
+            <div class="card-header-group">
+              <h3 class="card-title">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                  <polyline points="7 10 12 15 17 10"/>
+                  <line x1="12" y1="15" x2="12" y2="3"/>
+                </svg>
+                <span data-i18n="backupTitle">Резервная копия настроек</span>
+              </h3>
+              <p class="card-subtitle" data-i18n="backupSub">Экспорт и импорт параметров в JSON без локальных API-ключей</p>
+            </div>
+
+            <div class="backup-actions-row">
+              <button type="button" id="exportSettingsBtn" class="btn btn-secondary btn-small" data-i18n="exportSettingsBtn">
+                Экспортировать JSON
+              </button>
+              <button type="button" id="importSettingsBtn" class="btn btn-secondary btn-small" data-i18n="importSettingsBtn">
+                Импортировать JSON
+              </button>
+              <input type="file" id="importSettingsFile" accept="application/json,.json" hidden>
+              <button type="button" id="resetSettingsBtn" class="btn btn-secondary btn-small text-danger" data-i18n="resetSettingsBtn">
+                Сбросить настройки
+              </button>
+              <div class="inline-confirm" id="resetConfirmGroup" hidden>
+                <button type="button" id="confirmResetBtn" class="btn btn-danger btn-small" data-i18n="confirmResetBtn">
+                  Подтвердить сброс
+                </button>
+                <button type="button" id="cancelResetBtn" class="btn btn-secondary btn-small" data-i18n="cancelBtn">
+                  Отмена
+                </button>
+              </div>
+            </div>
+
+            <p class="hint" id="backupStatusText" role="status" aria-live="polite" hidden></p>
           </div>
         </section>
       </main>
@@ -488,6 +777,7 @@
   </div>
 
   <script src="../shared/currencies.js"></script>
+  <script src="../shared/providers.js"></script>
   <script src="../shared/storage.js"></script>
   <script src="../shared/converter.js"></script>
   <script src="../shared/i18n.js"></script>

@@ -60,12 +60,14 @@ function createFakeStorage(initialSync = {}, initialLocal = {}, failSave = false
   };
 }
 
-/** @param {{ sync?: Record<string, any>, local?: Record<string, any>, failSave?: boolean, failSendMessage?: boolean }} [opts] */
+/** @param {{ sync?: Record<string, any>, local?: Record<string, any>, failSave?: boolean, failSendMessage?: boolean, permissionsGrant?: boolean, testProviderResponse?: any }} [opts] */
 function mountOptions({
   sync = { language: 'en' },
   local = {},
   failSave = false,
-  failSendMessage = false
+  failSendMessage = false,
+  permissionsGrant = true,
+  testProviderResponse = { ok: true, count: 170, rates: { USD: 1, RUB: 85 } }
 } = {}) {
   const Options = require('../src/options/options.js');
   const html = fs.readFileSync(OPTIONS_HTML_PATH, 'utf8');
@@ -88,15 +90,37 @@ function mountOptions({
   const { rawState, adapter: storage } = createFakeStorage(sync, local, failSave);
   /** @type {any[]} */
   const messages = [];
+  /** @type {string[]} */
+  const requestedOrigins = [];
+  /** @type {string[]} */
+  const removedOrigins = [];
 
   const runtime = {
+    getManifest() {
+      return { version: '3.0.0' };
+    },
     sendMessage(/** @type {any} */ msg, /** @type {any} */ cb) {
       messages.push(msg);
       if (failSendMessage) {
         return Promise.reject(new Error('Receiving end does not exist'));
       }
-      if (cb) cb({ success: true });
-      return Promise.resolve({ success: true });
+      const res = msg.action === 'testProvider' ? testProviderResponse : { success: true };
+      if (cb) cb(res);
+      return Promise.resolve(res);
+    }
+  };
+
+  const permissions = {
+    async request(/** @type {{ origins: string[] }} */ q) {
+      requestedOrigins.push(...q.origins);
+      return permissionsGrant;
+    },
+    async contains() {
+      return permissionsGrant;
+    },
+    async remove(/** @type {{ origins: string[] }} */ q) {
+      removedOrigins.push(...q.origins);
+      return true;
     }
   };
 
@@ -107,6 +131,8 @@ function mountOptions({
     storage,
     rawState,
     messages,
+    requestedOrigins,
+    removedOrigins,
     init: () =>
       Options.initOptions({
         document,
@@ -116,24 +142,30 @@ function mountOptions({
         i18n: I18n,
         currencies: Currencies,
         runtime,
+        permissions,
         saveDebounceMs: 10
       })
   };
 }
 
 describe('CurrencyExt.options - HTML Hardening, Scanner Controls & Presets', () => {
-  it('eliminates data-i18n-html sinks, secures external links, and renders password appId', async () => {
-    const ctx = mountOptions({ local: { appId: 'local-secret-123' } });
+  it('eliminates data-i18n-html sinks, secures external links, and renders password API key for keyed preset', async () => {
+    const ctx = mountOptions({
+      sync: { language: 'en', rateProvider: 'openexchangerates' },
+      local: { appId: 'local-secret-123' }
+    });
     assert.equal(ctx.html.includes('data-i18n-html'), false);
 
     await ctx.init();
 
+    assert.equal(ctx.document.getElementById('optionsVersionBadge').textContent, 'v3.0.0');
     const extLink = ctx.document.querySelector('a[target="_blank"]');
     assert.ok(extLink);
     assert.match(extLink.getAttribute('rel') || '', /noopener/);
     assert.match(extLink.getAttribute('rel') || '', /noreferrer/);
 
     const appId = ctx.document.getElementById('appId');
+    assert.equal(ctx.document.getElementById('providerKeyGroup').hidden, false);
     assert.equal(appId.getAttribute('type'), 'password');
     assert.equal(appId.value, 'local-secret-123');
 
@@ -146,11 +178,14 @@ describe('CurrencyExt.options - HTML Hardening, Scanner Controls & Presets', () 
     assert.equal(toggleBtn.getAttribute('aria-pressed'), 'false');
   });
 
-  it('refreshes rates ONLY when appId actually changes, storing appId in local storage', async () => {
-    const ctx = mountOptions({ local: { appId: 'existing-key' } });
+  it('refreshes rates ONLY when API key actually changes, storing secret in local providerSecrets', async () => {
+    const ctx = mountOptions({
+      sync: { language: 'en', rateProvider: 'openexchangerates' },
+      local: { appId: 'existing-key' }
+    });
     await ctx.init();
 
-    // Toggling rounding must NOT send refreshRates even when appId is populated
+    // Toggling rounding must NOT send refreshRates even when API key is populated
     const rounding = ctx.document.getElementById('rounding');
     rounding.value = '2';
     rounding.dispatchEvent(new ctx.window.Event('change'));
@@ -162,15 +197,197 @@ describe('CurrencyExt.options - HTML Hardening, Scanner Controls & Presets', () 
       false
     );
 
-    // Changing appId saves to local storage and triggers refreshRates once
+    // Changing API key saves to local storage and triggers refreshRates once
     const appId = ctx.document.getElementById('appId');
     appId.value = 'new-key-456';
     appId.dispatchEvent(new ctx.window.Event('input'));
     await new Promise((r) => setTimeout(r, 30));
 
     assert.equal(ctx.rawState.local.appId, 'new-key-456');
+    assert.equal(ctx.rawState.local.providerSecrets.openexchangerates, 'new-key-456');
     assert.equal(ctx.rawState.sync.appId, undefined);
     assert.equal(ctx.messages.filter((m) => m.action === 'refreshRates').length, 1);
+  });
+
+  it('handles custom API builder, optional host permission request/revoke, and inline reset confirm', async () => {
+    const ctx = mountOptions({ sync: { language: 'en', rateProvider: 'auto' } });
+    await ctx.init();
+
+    const providerSelect = ctx.document.getElementById('rateProvider');
+    providerSelect.value = 'custom';
+    providerSelect.dispatchEvent(new ctx.window.Event('change'));
+    assert.equal(ctx.document.getElementById('customApiBuilder').hidden, false);
+
+    // Apply CurrencyLayer template and test connection -> requests origin permission
+    ctx.document.querySelector('[data-template-id="currencylayer"]').click();
+    const keyInput = ctx.document.getElementById('appId');
+    keyInput.value = 'cl-secret';
+    ctx.document.getElementById('customTestSaveBtn').click();
+    await new Promise((r) => setTimeout(r, 30));
+
+    assert.deepEqual(ctx.requestedOrigins, ['https://api.currencylayer.com/*']);
+    assert.equal(
+      ctx.document.getElementById('providerTestStatus').getAttribute('data-state'),
+      'ok'
+    );
+    assert.equal(ctx.rawState.local.providerSecrets.custom, 'cl-secret');
+
+    // Switching back to auto revokes unused custom origin
+    providerSelect.value = 'auto';
+    providerSelect.dispatchEvent(new ctx.window.Event('change'));
+    await new Promise((r) => setTimeout(r, 30));
+    assert.deepEqual(ctx.removedOrigins, ['https://api.currencylayer.com/*']);
+
+    // Inline reset confirm (no window.confirm)
+    ctx.document.getElementById('resetSettingsBtn').click();
+    assert.equal(ctx.document.getElementById('resetConfirmGroup').hidden, false);
+    ctx.document.getElementById('cancelResetBtn').click();
+    assert.equal(ctx.document.getElementById('resetConfirmGroup').hidden, true);
+    ctx.document.getElementById('resetSettingsBtn').click();
+    ctx.document.getElementById('confirmResetBtn').click();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.match(ctx.document.getElementById('backupStatusText').textContent, /сброшены|reset/i);
+  });
+
+  it('covers provider test errors, permission denial, array custom format, and export/import backup', async () => {
+    // Permission denied branch
+    const deniedCtx = mountOptions({
+      sync: { language: 'en', rateProvider: 'currencyapi' },
+      permissionsGrant: false
+    });
+    await deniedCtx.init();
+    deniedCtx.document.getElementById('appId').value = 'k-1';
+    deniedCtx.document.getElementById('testProviderBtn').click();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(
+      deniedCtx.document.getElementById('providerTestStatus').getAttribute('data-state'),
+      'error'
+    );
+    assert.match(
+      deniedCtx.document.getElementById('providerTestStatus').textContent,
+      /permission/i
+    );
+
+    // Missing API key branch
+    deniedCtx.document.getElementById('appId').value = '';
+    deniedCtx.document.getElementById('testProviderBtn').click();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.match(deniedCtx.document.getElementById('providerTestStatus').textContent, /API key/i);
+
+    // Custom invalid URL & array mode & export/import backup
+    const ctx = mountOptions({
+      sync: { language: 'en', rateProvider: 'custom' },
+      testProviderResponse: { ok: false, error: 'http_401' }
+    });
+    await ctx.init();
+    ctx.document.getElementById('customApiUrl').value = 'http://bad.example/rates';
+    ctx.document.getElementById('customTestSaveBtn').click();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.match(ctx.document.getElementById('providerTestStatus').textContent, /https:\/\//i);
+
+    // Switch custom format to array and authMode to header_custom
+    const formatSel = ctx.document.getElementById('customFormat');
+    formatSel.value = 'array';
+    formatSel.dispatchEvent(new ctx.window.Event('change'));
+    assert.equal(ctx.document.getElementById('customArrayFieldsRow').hidden, false);
+    assert.equal(ctx.document.getElementById('customMapFieldsRow').hidden, true);
+
+    const authSel = ctx.document.getElementById('customAuthMode');
+    authSel.value = 'header_custom';
+    authSel.dispatchEvent(new ctx.window.Event('change'));
+    assert.equal(ctx.document.getElementById('customAuthParamGroup').hidden, false);
+
+    // Server error response branch
+    ctx.document.getElementById('customApiUrl').value = 'https://fx.example/rates';
+    ctx.document.getElementById('customAuthParam').value = 'X-Key';
+    ctx.document.getElementById('appId').value = 'bad-key';
+    ctx.document.getElementById('customTestSaveBtn').click();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.match(ctx.document.getElementById('providerTestStatus').textContent, /401/);
+
+    // Auto provider test success
+    const autoCtx = mountOptions({
+      sync: { language: 'en', rateProvider: 'auto' },
+      testProviderResponse: { ok: true, count: 180, rates: { USD: 1, RUB: 83.2 } }
+    });
+    await autoCtx.init();
+    autoCtx.document.getElementById('testProviderBtn').click();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.match(autoCtx.document.getElementById('providerTestStatus').textContent, /180/);
+
+    // Export JSON button
+    autoCtx.document.getElementById('exportSettingsBtn').click();
+    assert.match(autoCtx.document.getElementById('backupStatusText').textContent, /exported/i);
+
+    // Import JSON (invalid then valid)
+    const fileInput = autoCtx.document.getElementById('importSettingsFile');
+    autoCtx.document.getElementById('importSettingsBtn').click();
+    Object.defineProperty(fileInput, 'files', {
+      configurable: true,
+      value: [{ text: async () => '{bad json' }]
+    });
+    fileInput.dispatchEvent(new autoCtx.window.Event('change'));
+    await new Promise((r) => setTimeout(r, 20));
+    assert.match(autoCtx.document.getElementById('backupStatusText').textContent, /invalid/i);
+
+    Object.defineProperty(fileInput, 'files', {
+      configurable: true,
+      value: [{ text: async () => '[]' }]
+    });
+    fileInput.dispatchEvent(new autoCtx.window.Event('change'));
+    await new Promise((r) => setTimeout(r, 20));
+    assert.match(autoCtx.document.getElementById('backupStatusText').textContent, /invalid/i);
+
+    Object.defineProperty(fileInput, 'files', {
+      configurable: true,
+      value: [
+        {
+          text: async () =>
+            JSON.stringify({
+              language: 'en',
+              targetCurrency: 'EUR',
+              rateProvider: 'cbr_daily',
+              minimumAmount: 10
+            })
+        }
+      ]
+    });
+    fileInput.dispatchEvent(new autoCtx.window.Event('change'));
+    await new Promise((r) => setTimeout(r, 20));
+    assert.match(autoCtx.document.getElementById('backupStatusText').textContent, /imported/i);
+    assert.equal((await autoCtx.storage.getSettings()).targetCurrency, 'EUR');
+
+    // Toggle inverted rates checkbox & verify no crash
+    const providerSel = autoCtx.document.getElementById('rateProvider');
+    providerSel.value = 'custom';
+    providerSel.dispatchEvent(new autoCtx.window.Event('change'));
+    const inv = autoCtx.document.getElementById('customInvertedRates');
+    inv.checked = true;
+    inv.dispatchEvent(new autoCtx.window.Event('change'));
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal((await autoCtx.storage.getSettings()).customApiConfig.invertedRates, true);
+
+    // Trigger testProvider returning null/network failure and missing target rate fallback
+    const netErrCtx = mountOptions({
+      sync: { language: 'en', rateProvider: 'auto' },
+      testProviderResponse: null
+    });
+    await netErrCtx.init();
+    netErrCtx.document.getElementById('testProviderBtn').click();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(
+      netErrCtx.document.getElementById('providerTestStatus').getAttribute('data-state'),
+      'error'
+    );
+
+    const noTargetCtx = mountOptions({
+      sync: { language: 'en', rateProvider: 'auto', targetCurrency: 'GBP' },
+      testProviderResponse: { ok: true, count: 5, rates: { USD: 1, EUR: 0.9 } }
+    });
+    await noTargetCtx.init();
+    noTargetCtx.document.getElementById('testProviderBtn').click();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.match(noTargetCtx.document.getElementById('providerTestStatus').textContent, /USD = 1/);
   });
 
   it('separates Reset (15 default currencies) from Clear ([] converts nothing)', async () => {
@@ -278,7 +495,7 @@ describe('CurrencyExt.options - WAI-ARIA Keyboard Tabs & Autosave Error Recovery
 
   it('catches runtime.sendMessage rejections on updateAlarm and refreshRates and reports error state', async () => {
     const ctx = mountOptions({
-      sync: { language: 'en', refreshInterval: 60 },
+      sync: { language: 'en', refreshInterval: 60, rateProvider: 'openexchangerates' },
       local: { appId: 'old-key' },
       failSendMessage: true
     });
