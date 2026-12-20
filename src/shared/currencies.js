@@ -341,18 +341,16 @@
      * @returns {Array<{ code: string, symbol: string, name: string, label: string }>}
      */
     function listSelectableCurrencies(lang = 'ru') {
-      return Object.keys(CURRENCY_NAMES)
-        .filter((code) => code !== 'RUB')
-        .map((code) => {
-          const symbol = getSymbol(code);
-          const name = getCurrencyName(code, lang);
-          return {
-            code,
-            symbol,
-            name,
-            label: `${code} · ${name}`
-          };
-        });
+      return Object.keys(CURRENCY_NAMES).map((code) => {
+        const symbol = getSymbol(code);
+        const name = getCurrencyName(code, lang);
+        return {
+          code,
+          symbol,
+          name,
+          label: `${code} · ${name}`
+        };
+      });
     }
 
     /**
