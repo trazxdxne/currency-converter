@@ -106,6 +106,11 @@
     const toggleSiteBtn = document.getElementById('toggleSiteBtn');
     const info = document.getElementById('lastUpdated');
     const rateSource = document.getElementById('rateSource');
+    const syncStatusDot = document.getElementById('syncStatusDot');
+    const syncErrorBanner = document.getElementById('syncErrorBanner');
+    const syncErrorText = document.getElementById('syncErrorText');
+    const rateAttributionLink = document.getElementById('rateAttributionLink');
+    const versionBadge = document.getElementById('versionBadge');
     const refreshBtn = document.getElementById('refreshBtn');
     const syncIcon = document.getElementById('syncIcon');
     const optionsBtn = document.getElementById('optionsBtn');
@@ -113,11 +118,17 @@
     const calcInput = document.getElementById('calcInput');
     const calcPrefix = document.getElementById('calcPrefix');
     const calcResult = document.getElementById('calcResult');
+    const calcRateHint = document.getElementById('calcRateHint');
     const calcSwapBtn = document.getElementById('calcSwapBtn');
     const calcSwapText = document.getElementById('calcSwapText');
     const calcPasteBtn = document.getElementById('calcPasteBtn');
     const calcCopyBtn = document.getElementById('calcCopyBtn');
     const copyBtnText = document.getElementById('copyBtnText');
+
+    if (versionBadge && runtime && typeof runtime.getManifest === 'function') {
+      const manifestVersion = runtime.getManifest()?.version;
+      if (manifestVersion) versionBadge.textContent = `v${manifestVersion}`;
+    }
 
     let [settings, ratesData, siteState] = await Promise.all([
       storage.getSettings(),
@@ -169,15 +180,41 @@
       }
     }
 
-    function renderSyncStatus() {
+    /** @param {{ code?: string, status?: number } | null} errInfo */
+    function renderSyncError(errInfo) {
+      if (!syncErrorBanner || !syncErrorText) return;
+      if (!errInfo || !errInfo.code) {
+        syncErrorBanner.hidden = true;
+        syncErrorText.textContent = '';
+        return;
+      }
+      syncErrorText.textContent = i18n.formatSyncError(errInfo.code, lang, errInfo.status);
+      syncErrorBanner.hidden = false;
+    }
+
+    function renderSyncStatus(warningInfo = null) {
+      const activeSource = ratesData?.source || 'default';
+      if (rateAttributionLink) {
+        rateAttributionLink.hidden =
+          activeSource !== 'open_er_api' && activeSource !== 'public_api';
+      }
+
       if (!ratesData || !ratesData.lastUpdated) {
         info.textContent = i18n.t(lang, 'neverUpdated');
         rateSource.textContent = '';
+        if (syncStatusDot) syncStatusDot.className = 'status-dot status-dot-idle';
+        renderSyncError(ratesData?.lastError || warningInfo);
         return;
       }
+
       info.textContent = i18n.formatRelativeTime(ratesData.lastUpdated, lang);
-      const srcLabel = i18n.formatRateSource(ratesData.source || 'default', lang);
+      const srcLabel = i18n.formatRateSource(activeSource, lang);
+      const errInfo = warningInfo || ratesData?.lastError || null;
       rateSource.textContent = `${i18n.t(lang, 'rateSource')}: ${srcLabel}`;
+      if (syncStatusDot) {
+        syncStatusDot.className = errInfo ? 'status-dot status-dot-warning' : 'status-dot';
+      }
+      renderSyncError(errInfo);
     }
 
     function renderDefaultSwapPair() {
@@ -198,9 +235,21 @@
         calcSwapText.textContent = res.directionLabel;
         calcPrefix.textContent = res.fromSymbol;
         calcResult.textContent = res.formatted;
+        if (calcRateHint) {
+          const fromRate = ratesData?.rates?.[res.from];
+          const toRate = ratesData?.rates?.[res.to];
+          if (fromRate > 0 && toRate > 0) {
+            const unitRate = toRate / fromRate;
+            const formattedRate = unitRate >= 1 ? unitRate.toFixed(2) : unitRate.toFixed(4);
+            calcRateHint.textContent = `1 ${res.from} = ${formattedRate} ${res.to}`;
+          } else {
+            calcRateHint.textContent = '';
+          }
+        }
       } else {
         renderDefaultSwapPair();
         calcResult.textContent = '—';
+        if (calcRateHint) calcRateHint.textContent = '';
       }
     }
 
@@ -253,10 +302,16 @@
         if (!err && response && response.success) {
           ratesData = await storage.getRates();
           engine = converter.compile({ settings, rates: ratesData.rates });
-          renderSyncStatus();
+          renderSyncStatus(response.warning || (response.error ? { code: response.error } : null));
           recalcQuickCalc();
         } else {
+          if (syncStatusDot) syncStatusDot.className = 'status-dot status-dot-error';
           info.textContent = i18n.t(lang, 'updateFailed');
+          renderSyncError(
+            response?.error
+              ? { code: response.error, status: response.status }
+              : { code: 'network' }
+          );
         }
       });
     });
@@ -267,6 +322,15 @@
         runtime.openOptionsPage();
       }
     });
+
+    if (rateSource) {
+      rateSource.addEventListener('click', async () => {
+        await storage.setTargetOptionsTab('sites');
+        if (runtime && typeof runtime.openOptionsPage === 'function') {
+          runtime.openOptionsPage();
+        }
+      });
+    }
 
     calcSwapBtn.addEventListener('click', () => {
       isSwapped = !isSwapped;

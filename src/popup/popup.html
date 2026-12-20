@@ -132,6 +132,7 @@
         <div class="result-data">
           <span class="result-label" data-i18n="convertedTotal">Сконвертировано</span>
           <output class="result-val font-mono" id="calcResult" for="calcInput">—</output>
+          <span class="result-rate-hint font-mono" id="calcRateHint"></span>
         </div>
         <button type="button" id="calcCopyBtn" class="btn btn-primary btn-small">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -149,7 +150,13 @@
         <span class="status-dot" id="syncStatusDot"></span>
         <div class="sync-text-group">
           <span id="lastUpdated" class="sync-time" data-i18n="loading">Загрузка...</span>
-          <span id="rateSource" class="sync-source"></span>
+          <button
+            type="button"
+            id="rateSource"
+            class="sync-source sync-source-btn"
+            data-i18n-title="openApiSettings"
+            title="Открыть настройки API"
+          ></button>
         </div>
       </div>
 
@@ -161,12 +168,26 @@
       </button>
     </footer>
 
+    <div class="popup-error-banner" id="syncErrorBanner" role="alert" hidden>
+      <span id="syncErrorText"></span>
+    </div>
+
     <div class="footer-links">
-      <span class="version-badge">v2.5.0</span>
+      <a
+        id="rateAttributionLink"
+        class="attribution-link"
+        href="https://www.exchangerate-api.com"
+        target="_blank"
+        rel="noopener noreferrer"
+        data-i18n="rateAttribution"
+        hidden
+      >Rates by ExchangeRate-API</a>
+      <span class="version-badge" id="versionBadge">v3.0.0</span>
     </div>
   </div>
 
   <script src="../shared/currencies.js"></script>
+  <script src="../shared/providers.js"></script>
   <script src="../shared/storage.js"></script>
   <script src="../shared/converter.js"></script>
   <script src="../shared/i18n.js"></script>

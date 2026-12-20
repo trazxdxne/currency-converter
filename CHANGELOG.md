@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.0] - 2026-12-20
+
+### Added
+- Multi-provider keyless fallback chain (`CurrencyExt.providers`): `fawazahmed0` (jsDelivr CDN + Cloudflare Pages mirror), `ExchangeRate-API` (`open.er-api.com/v6`), and `Frankfurter v2` (219 currencies incl. RUB, JSON array extractor).
+- Opt-in open presets: `CBR Daily JSON` (`cbr-xml-daily.ru/latest.js`, rebased from RUB) and `FloatRates`.
+- Built-in API-key / paid presets: `OpenExchangeRates`, `ExchangeRate-API v6` (Bearer header), `CurrencyFreaks` (string-rate coercion), `CurrencyAPI.com` (nested `data.{CODE}.value`), `FXRatesAPI`, and `FreeCurrencyAPI.com`.
+- **Bring Your Own API** builder in Options Tab 3: declarative eval-free JSON extractor (MV3 CSP-safe dot/bracket paths, map/array shapes, nested value/scale/prefix stripping, base rebasing, inverted rates), quick templates, and live connection test.
+- On-demand MV3 `optional_host_permissions: ["https://*/*"]` with user-gesture `chrome.permissions.request()` on test/save, pre-fetch `permissions.contains()` checks, and automatic `permissions.remove()` cleanup when switching away from custom origins.
+- Local-only `providerSecrets` map (`schemaVersion: 3`) with idempotent migration from legacy `appId`.
+- Settings Backup card in Options: JSON export/import (strictly excluding local API keys) and inline two-step reset confirmation.
+- Popup live exchange-rate hint (`1 USD = 83.45 RUB`), clickable rate source shortcut to Options API settings, structured sync error banner, required attribution link for `open.er-api.com`, and dynamic `manifest.version` badges in Popup and Options.
+
+### Changed
+- Renamed extension manifest `name` from `"Currency to RUB Converter"` to target-currency-neutral `"Currency Converter"`.
+- Trimmed install-time `host_permissions` to only the 4 default keyless origins.
+- Retired legacy `api.exchangerate-api.com/v4/latest/USD`.
+- Polished UI tokens and typography with `tabular-nums`, status-dot state colors, subtle tab panel fade transitions, refined card elevation, and scrollable Popup overflow safety.
+
 ## [2.5.0] - 2026-12-20
 
 ### Added
@@ -52,5 +70,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - Refined Settings UI typography and layout: removed shouting all-caps, redundant parentheses, and shortened labels.
 
+[3.0.0]: https://github.com/trazxdxne/currency-converter/compare/v2.5.0...v3.0.0
 [2.5.0]: https://github.com/trazxdxne/currency-converter/compare/v2.4.0...v2.5.0
 [2.4.0]: https://github.com/trazxdxne/currency-converter/releases/tag/v2.4.0

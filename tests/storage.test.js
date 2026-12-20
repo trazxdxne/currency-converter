@@ -132,25 +132,28 @@ describe('CurrencyExt.storage - Defaults & Schema v2 Migration', () => {
 
     await store.runMigrations();
 
-    assert.equal(state.sync.schemaVersion, 2);
+    assert.equal(state.sync.schemaVersion, 3);
     assert.equal(state.sync.appId, undefined);
     assert.equal(state.sync.separator, undefined);
     assert.equal(state.sync.thousandSeparator, '.');
     assert.equal(state.sync.decimalSeparator, ',');
     assert.equal(state.sync.minimumAmount, 0);
     assert.equal(state.sync.throttleMs, 150);
+    assert.equal(state.sync.rateProvider, 'openexchangerates');
     assert.equal(state.local.appId, 'secret-oxr-key-123');
+    assert.equal(state.local.providerSecrets.openexchangerates, 'secret-oxr-key-123');
 
     const appId = await store.getAppId();
     assert.equal(appId, 'secret-oxr-key-123');
   });
 
-  it('does not overwrite existing local.appId or user-customized v2 settings on repeat runMigrations()', async () => {
+  it('does not overwrite existing local.appId or user-customized v3 settings on repeat runMigrations()', async () => {
     const { port, state } = createFakeStoragePort(
       {
-        schemaVersion: 2,
+        schemaVersion: 3,
         minimumAmount: 1,
-        throttleMs: 500
+        throttleMs: 500,
+        rateProvider: 'auto'
       },
       {
         appId: 'already-local-key'
@@ -162,7 +165,17 @@ describe('CurrencyExt.storage - Defaults & Schema v2 Migration', () => {
 
     assert.equal(state.sync.minimumAmount, 1);
     assert.equal(state.sync.throttleMs, 500);
+    assert.equal(state.sync.rateProvider, 'auto');
     assert.equal(state.local.appId, 'already-local-key');
+    assert.equal(state.local.providerSecrets.openexchangerates, 'already-local-key');
+
+    await store.saveProviderSecret('currencyapi', 'ck-999');
+    assert.equal(await store.getProviderSecret('currencyapi'), 'ck-999');
+    await store.saveRateError({ code: 'http_429', provider: 'currencyapi' });
+    const ratesWithErr = await store.getRates();
+    assert.equal(ratesWithErr.lastError.code, 'http_429');
+    await store.saveRates({ USD: 1, RUB: 85 }, 'fawazahmed0');
+    assert.equal((await store.getRates()).lastError, null);
   });
 
   it('saves and retrieves 16-currency fallback rates when local cache is empty', async () => {

@@ -71,7 +71,8 @@ function mountPopup({
   pageDomainReply = null,
   clipboardWrite = async (/** @type {string} */ _text) => {},
   clipboardRead = async () => '',
-  refreshResponse = { success: true }
+  refreshResponse = { success: true },
+  manifestVersion = '3.0.0'
 } = {}) {
   const Popup = require('../src/popup/popup.js');
   const html = fs.readFileSync(POPUP_HTML_PATH, 'utf8');
@@ -84,6 +85,9 @@ function mountPopup({
   const runtime = {
     get lastError() {
       return lastError;
+    },
+    getManifest() {
+      return { version: manifestVersion };
     },
     openOptionsPage() {
       openedOptions += 1;
@@ -145,14 +149,16 @@ function mountPopup({
 }
 
 describe('CurrencyExt.popup - Per-Site Pause Card & Permission-Trimmed Navigation', () => {
-  it('syncs Current Website Pause/Resume card two-way with settings.ignoredSites and version v2.5.0', async () => {
+  it('syncs Current Website Pause/Resume card two-way with settings.ignoredSites and dynamic manifest version', async () => {
     const ctx = mountPopup({
       sync: { language: 'en', ignoredSites: [] },
-      activeTabs: [{ id: 10, url: 'https://shop.ebay.com/deals' }]
+      activeTabs: [{ id: 10, url: 'https://shop.ebay.com/deals' }],
+      manifestVersion: '3.0.0'
     });
     await ctx.init();
 
-    assert.equal(ctx.document.querySelector('.version-badge').textContent.trim(), 'v2.5.0');
+    assert.equal(ctx.document.querySelector('.version-badge').textContent.trim(), 'v3.0.0');
+    assert.equal(ctx.document.getElementById('rateAttributionLink').hidden, false);
     assert.equal(ctx.document.getElementById('currentSiteDomain').textContent, 'shop.ebay.com');
     assert.equal(ctx.document.getElementById('currentSiteBadge').textContent, 'Active');
     assert.equal(ctx.document.getElementById('toggleSiteBtn').textContent.trim(), 'Pause');
@@ -221,6 +227,11 @@ describe('CurrencyExt.popup - Per-Site Pause Card & Permission-Trimmed Navigatio
 
     assert.equal(ctx.getOpenedOptions(), 1);
     assert.equal(await ctx.storage.consumeTargetOptionsTab(), 'general');
+
+    ctx.document.getElementById('rateSource').click();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(ctx.getOpenedOptions(), 2);
+    assert.equal(await ctx.storage.consumeTargetOptionsTab(), 'sites');
   });
 });
 
@@ -234,6 +245,7 @@ describe('CurrencyExt.popup - Quick Calculator Multipliers, Awaited Copy & Error
     input.dispatchEvent(new ctx.window.Event('input'));
 
     assert.equal(ctx.document.getElementById('calcResult').textContent, '135 000 ₽');
+    assert.equal(ctx.document.getElementById('calcRateHint').textContent, '1 USD = 90.00 RUB');
 
     ctx.document.getElementById('calcSwapBtn').click();
     input.value = '9000';
@@ -326,9 +338,52 @@ describe('CurrencyExt.popup - Quick Calculator Multipliers, Awaited Copy & Error
     assert.equal(ctx.document.getElementById('calcResult').textContent, '—');
 
     // Refresh rates success path
-    await ctx.storage.saveRates({ ...Currencies.FALLBACK_RATES, USD: 1, RUB: 95 }, 'public_api');
+    await ctx.storage.saveRates({ ...Currencies.FALLBACK_RATES, USD: 1, RUB: 95 }, 'fawazahmed0');
     ctx.document.getElementById('refreshBtn').click();
     await new Promise((r) => setTimeout(r, 15));
     assert.match(ctx.document.getElementById('lastUpdated').textContent, /just now/i);
+    assert.equal(ctx.document.getElementById('rateAttributionLink').hidden, true);
+    assert.equal(ctx.document.getElementById('syncErrorBanner').hidden, true);
+
+    // Warning banner rendered when lastRateError is stored or refresh returns fallback warning
+    const warnCtx = mountPopup({
+      sync: { language: 'en' },
+      local: { lastRateError: { code: 'http_429', provider: 'currencyapi' } },
+      refreshResponse: { success: true, source: 'cache', error: 'http_429' }
+    });
+    await warnCtx.init();
+    assert.equal(warnCtx.document.getElementById('syncErrorBanner').hidden, false);
+    assert.match(warnCtx.document.getElementById('syncErrorText').textContent, /429/);
+
+    // Trigger refresh returning fallback warning and verify banner stays visible
+    warnCtx.document.getElementById('refreshBtn').click();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(warnCtx.document.getElementById('syncErrorBanner').hidden, false);
+
+    // Refresh returning structured failure shows error dot and message
+    const failStatusCtx = mountPopup({
+      sync: { language: 'en' },
+      refreshResponse: { success: false, error: 'timeout' }
+    });
+    await failStatusCtx.init();
+    failStatusCtx.document.getElementById('refreshBtn').click();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(
+      failStatusCtx.document.getElementById('syncStatusDot').className,
+      'status-dot status-dot-error'
+    );
+    assert.match(failStatusCtx.document.getElementById('syncErrorText').textContent, /timed out/i);
+
+    // Empty clipboard / throwing clipboard read handled cleanly
+    const noClipCtx = mountPopup({
+      sync: { language: 'en' },
+      clipboardRead: async () => {
+        throw new Error('denied');
+      }
+    });
+    await noClipCtx.init();
+    noClipCtx.document.getElementById('calcPasteBtn').click();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(noClipCtx.document.getElementById('calcInput').value, '100');
   });
 });

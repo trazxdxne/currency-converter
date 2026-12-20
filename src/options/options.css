@@ -49,6 +49,22 @@ body {
   line-height: 1.2;
 }
 
+.header-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.header-version {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: var(--radius-full);
+  background: var(--surface-soft);
+  border: 1px solid var(--border-color);
+  color: var(--text-muted);
+}
+
 .header-desc {
   font-size: 12px;
   color: var(--text-muted);
@@ -160,6 +176,18 @@ body {
 
 .tab-panel.active {
   display: flex;
+  animation: panel-fade-in 140ms ease;
+}
+
+@keyframes panel-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 /* Cards */
@@ -185,6 +213,136 @@ body {
 
 .card-title svg {
   color: var(--primary-color);
+  flex-shrink: 0;
+}
+
+/* Rate Providers, Custom API Builder & Backup Card */
+.provider-meta-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border-color);
+}
+
+.provider-meta-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.provider-meta-text {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.provider-link {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--primary-color);
+  text-decoration: none;
+}
+
+.provider-link:hover {
+  text-decoration: underline;
+}
+
+.provider-link[hidden] {
+  display: none;
+}
+
+.provider-test-status {
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--surface-soft);
+  border: 1px solid var(--border-color);
+  color: var(--text-muted);
+}
+
+.provider-test-status[data-state="ok"] {
+  background: var(--success-bg);
+  border-color: var(--success-border);
+  color: var(--success-text);
+}
+
+.provider-test-status[data-state="error"] {
+  background: var(--danger-bg);
+  border-color: var(--danger-border);
+  color: var(--danger-text);
+}
+
+.provider-test-status[data-state="testing"] {
+  background: var(--warning-bg);
+  border-color: var(--warning-border);
+  color: var(--warning-text);
+}
+
+.permission-hint {
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--warning-bg);
+  border: 1px solid var(--warning-border);
+  color: var(--warning-text);
+}
+
+.custom-api-builder {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border-color);
+}
+
+.custom-api-builder[hidden] {
+  display: none;
+}
+
+.custom-api-head h4 {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-color);
+}
+
+.custom-templates-row {
+  padding-top: 0;
+}
+
+.custom-actions-row,
+.backup-actions-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.inline-confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.inline-confirm[hidden] {
+  display: none;
+}
+
+.text-danger {
+  color: var(--danger-text);
+}
+
+.backup-actions-row .text-danger:hover {
+  border-color: var(--danger-border);
+  background: var(--danger-bg);
+  color: var(--danger-text);
 }
 
 .card-subtitle {

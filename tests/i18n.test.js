@@ -35,10 +35,18 @@ describe('CurrencyExt.i18n - Dictionary Parity & Neutral Copy', () => {
     assert.ok(I18n.formatRelativeTime(now - 48 * 3_600_000, 'ru', now).length > 5);
 
     assert.match(I18n.formatRateSource('openexchangerates', 'en'), /OpenExchangeRates/);
+    assert.match(I18n.formatRateSource('fawazahmed0', 'en'), /fawazahmed0/);
+    assert.match(I18n.formatRateSource('frankfurter_v2', 'ru'), /Frankfurter v2/);
+    assert.match(I18n.formatRateSource('cbr_daily', 'ru'), /ЦБ РФ/);
+    assert.match(I18n.formatRateSource('currencyapi', 'en'), /CurrencyAPI/);
+    assert.match(I18n.formatRateSource('custom', 'en'), /Custom API/);
     assert.match(I18n.formatRateSource('public_api', 'ru'), /Open\.er-api/);
     assert.match(I18n.formatRateSource('backup_api', 'en'), /ExchangeRate-API/);
     assert.match(I18n.formatRateSource('cache', 'ru'), /Кэш/i);
     assert.match(I18n.formatRateSource('unknown_provider', 'en'), /Fallback/i);
+    assert.match(I18n.formatSyncError('http_401', 'en'), /API key/);
+    assert.match(I18n.formatSyncError('http_error', 'en', 502), /502/);
+    assert.match(I18n.formatSyncError('permission_required', 'ru'), /доступ/i);
     assert.equal(I18n.t('ru', 'nonExistentKey'), 'nonExistentKey');
     assert.equal(/** @type {any} */ (I18n).getTranslation, undefined);
     assert.equal(/** @type {any} */ (globalThis).CurrencyI18n, undefined);
