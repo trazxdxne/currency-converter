@@ -1,140 +1,547 @@
+// @ts-check
 /**
- * StorageAdapter - Deep module for managing extension settings and cached rates.
+ * CurrencyExt.storage - Deep storage adapter owning settings defaults, schemaVersion 2
+ * migrations, local-only appId secret storage, cached rates, domain boundary matching,
+ * and filtered storage watchers across all MV3 contexts.
  */
-(function(root, factory) {
+((root, factory) => {
+  const currencies =
+    typeof module === 'object' && module.exports
+      ? require('./currencies.js')
+      : /** @type {any} */ (root.CurrencyExt?.currencies);
+  const api = factory(currencies);
   if (typeof module === 'object' && module.exports) {
-    module.exports = factory();
-  } else {
-    root.CurrencyStorage = factory();
+    module.exports = api;
   }
-})(typeof globalThis !== 'undefined' ? globalThis : this, function() {
-  'use strict';
+  if (!root.CurrencyExt) root.CurrencyExt = {};
+  const ns = /** @type {Record<string, unknown>} */ (root.CurrencyExt);
+  ns.storage = api;
+  // Backward-compatible global alias during transition
+  root.CurrencyStorage = api;
+})(
+  /** @type {typeof globalThis & { CurrencyExt?: Record<string, unknown>, CurrencyStorage?: unknown }} */ (
+    typeof globalThis !== 'undefined' ? globalThis : this
+  ),
+  (/** @type {any} */ Currencies) => {
+    const SCHEMA_VERSION = 2;
+    const TARGET_OPTIONS_TAB_KEY = 'targetOptionsTab';
+    const APP_ID_LOCAL_KEY = 'appId';
 
-  const DEFAULT_ENABLED_CURRENCIES = [
-    "USD", "EUR", "GBP", "CNY", "KZT", "BYN", "TRY", "UAH",
-    "PLN", "CZK", "JPY", "CAD", "AUD", "CHF", "GEL"
-  ];
+    /**
+     * @typedef {Object} CustomCurrency
+     * @property {string} code
+     * @property {string} symbol
+     */
 
-  const DEFAULT_SETTINGS = {
-    appId: "",
-    enabled: true,
-    targetCurrency: "RUB", // "RUB" | "USD" | "EUR" | ...
-    displayMode: "append", // "append" | "replace"
-    rounding: "0",         // "smart" | "0" | "2" | "none"
-    roundingDirection: "up", // "up" | "down" | "round"
-    thousandSeparator: " ", // " " | "." | "," | ""
-    decimalSeparator: ",",  // "," | "."
-    smartThreshold: 100000, // 1000 | 10000 | 100000 | 1000000
-    smartStyle: "classic",  // "classic" | "slang"
-    minimumAmount: 1,
-    throttleMs: 500,
-    refreshInterval: 60,   // in minutes
-    assumeDollarIsUSD: true,
-    ignoredSites: [],
-    theme: "system",       // "system" | "light" | "dark"
-    language: "ru",        // "ru" | "en"
-    customCurrencies: [],  // [{ code: "KZT", symbol: "₸" }]
-    enabledCurrencies: [...DEFAULT_ENABLED_CURRENCIES]
-  };
+    /**
+     * @typedef {Object} ExtensionSettings
+     * @property {number} schemaVersion
+     * @property {boolean} enabled
+     * @property {string} targetCurrency
+     * @property {'append' | 'replace'} displayMode
+     * @property {'smart' | '0' | '2' | 'none'} rounding
+     * @property {'round' | 'up' | 'down'} roundingDirection
+     * @property {string} thousandSeparator
+     * @property {string} decimalSeparator
+     * @property {number} smartThreshold
+     * @property {'classic' | 'slang'} smartStyle
+     * @property {number} minimumAmount
+     * @property {number} throttleMs
+     * @property {number} refreshInterval
+     * @property {boolean} assumeDollarIsUSD
+     * @property {string[]} ignoredSites
+     * @property {'system' | 'light' | 'dark'} theme
+     * @property {'ru' | 'en'} language
+     * @property {CustomCurrency[]} customCurrencies
+     * @property {string[]} enabledCurrencies
+     */
 
-  const FALLBACK_RATES = {
-    USD: 1,
-    EUR: 0.92,
-    RUB: 90,
-    CZK: 23.5,
-    GBP: 0.78,
-    PLN: 3.95,
-    UAH: 41.2,
-    KZT: 475,
-    BYN: 3.28,
-    GEL: 2.7,
-    TRY: 33.5,
-    CNY: 7.25,
-    JPY: 155,
-    CAD: 1.37,
-    AUD: 1.52,
-    CHF: 0.89
-  };
+    /**
+     * @typedef {Object} StorageAreaPort
+     * @property {(keys?: string | string[] | null) => Promise<Record<string, any>>} get
+     * @property {(items: Record<string, any>) => Promise<void>} set
+     * @property {(keys: string | string[]) => Promise<void>} remove
+     */
 
-  /**
-   * Get sync settings with default fallback values and legacy migrations
-   */
-  async function getSettings() {
-    if (typeof chrome === 'undefined' || !chrome.storage || !chrome.storage.sync) {
-      return { ...DEFAULT_SETTINGS };
+    /**
+     * @typedef {Object} StoragePort
+     * @property {StorageAreaPort} sync
+     * @property {StorageAreaPort} local
+     * @property {{ addListener: (fn: (changes: Record<string, any>, area: string) => void) => void, removeListener: (fn: (changes: Record<string, any>, area: string) => void) => void }} [onChanged]
+     */
+
+    /** @type {Readonly<ExtensionSettings>} */
+    const DEFAULT_SETTINGS = Object.freeze({
+      schemaVersion: SCHEMA_VERSION,
+      enabled: true,
+      targetCurrency: 'RUB',
+      displayMode: 'append',
+      rounding: '0',
+      roundingDirection: 'round',
+      thousandSeparator: ' ',
+      decimalSeparator: ',',
+      smartThreshold: 100000,
+      smartStyle: 'classic',
+      minimumAmount: 0,
+      throttleMs: 150,
+      refreshInterval: 60,
+      assumeDollarIsUSD: true,
+      ignoredSites: [],
+      theme: 'system',
+      language: 'ru',
+      customCurrencies: [],
+      enabledCurrencies: [...Currencies.DEFAULT_ENABLED_CURRENCIES]
+    });
+
+    const ALLOWED_SYNC_KEYS = new Set(Object.keys(DEFAULT_SETTINGS));
+
+    /**
+     * Resolves legacy `separator` setting into separated thousand and decimal separators.
+     * @param {unknown} legacySep
+     * @returns {{ thousandSeparator: string, decimalSeparator: string }}
+     */
+    function resolveLegacySeparator(legacySep) {
+      if (legacySep === '.') {
+        return { thousandSeparator: '.', decimalSeparator: ',' };
+      }
+      if (legacySep === ',') {
+        return { thousandSeparator: ',', decimalSeparator: '.' };
+      }
+      return { thousandSeparator: ' ', decimalSeparator: ',' };
     }
-    const data = await chrome.storage.sync.get(null);
-    const settings = { ...DEFAULT_SETTINGS, ...data };
 
-    // Migrate legacy 'separator' if thousandSeparator was not yet set
-    if (data.thousandSeparator === undefined && data.separator !== undefined) {
-      if (data.separator === ".") {
-        settings.thousandSeparator = ".";
-        settings.decimalSeparator = ",";
-      } else if (data.separator === ",") {
-        settings.thousandSeparator = ",";
-        settings.decimalSeparator = ".";
-      } else {
-        settings.thousandSeparator = " ";
-        settings.decimalSeparator = ",";
+    /**
+     * Normalizes a raw URL or domain string to a bare lowercase hostname without leading `www.`.
+     * Returns `null` for invalid or empty inputs.
+     * @param {unknown} rawInput
+     * @returns {string | null}
+     */
+    function normalizeDomain(rawInput) {
+      if (typeof rawInput !== 'string') return null;
+      const trimmed = rawInput.trim().toLowerCase();
+      if (!trimmed || /\s/.test(trimmed)) return null;
+
+      const withProto = /^[a-z][a-z0-9+.-]*:\/\//.test(trimmed) ? trimmed : `https://${trimmed}`;
+      try {
+        const parsed = new URL(withProto);
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+          return null;
+        }
+        const host = parsed.hostname.replace(/\.+$/, '').replace(/^www\./, '');
+        if (!host) return null;
+        if (host === 'localhost') return 'localhost';
+        if (!host.includes('.') || !/^[a-z0-9.-]+$/.test(host) || host.length < 3) {
+          return null;
+        }
+        return host;
+      } catch {
+        return null;
       }
     }
 
-    // Ensure enabledCurrencies fallback if not set in storage
-    if (!data.enabledCurrencies || !Array.isArray(data.enabledCurrencies)) {
-      settings.enabledCurrencies = [...DEFAULT_ENABLED_CURRENCIES];
+    /**
+     * Checks whether `hostname` matches or is a subdomain of any entry in `ignoredSites`.
+     * @param {unknown} hostname
+     * @param {unknown} ignoredSites
+     * @returns {boolean}
+     */
+    function isDomainIgnored(hostname, ignoredSites) {
+      const host = normalizeDomain(hostname);
+      if (!host || !Array.isArray(ignoredSites)) return false;
+
+      for (const item of ignoredSites) {
+        const domain = normalizeDomain(item);
+        if (!domain) continue;
+        if (host === domain || host.endsWith(`.${domain}`)) {
+          return true;
+        }
+      }
+      return false;
     }
 
-    return settings;
-  }
+    /**
+     * Immutably adds or removes a domain (and any matching parent/child rule) in `ignoredSites`.
+     * @param {unknown} rawUrlOrHost
+     * @param {readonly string[]} [ignoredSites=[]]
+     * @returns {{ domain: string | null, isIgnored: boolean, ignoredSites: string[] }}
+     */
+    function toggleIgnoredDomain(rawUrlOrHost, ignoredSites = []) {
+      const domain = normalizeDomain(rawUrlOrHost);
+      const cleanExisting = Array.isArray(ignoredSites)
+        ? Array.from(
+            new Set(
+              ignoredSites
+                .map((s) => normalizeDomain(s))
+                .filter(/** @returns {d is string} */ (d) => Boolean(d))
+            )
+          )
+        : [];
 
-  /**
-   * Set sync settings
-   */
-  async function saveSettings(settings) {
-    if (typeof chrome === 'undefined' || !chrome.storage || !chrome.storage.sync) {
-      return;
-    }
-    await chrome.storage.sync.set(settings);
-  }
+      if (!domain) {
+        return { domain: null, isIgnored: false, ignoredSites: cleanExisting };
+      }
 
-  /**
-   * Get cached rates from local storage
-   */
-  async function getRates() {
-    if (typeof chrome === 'undefined' || !chrome.storage || !chrome.storage.local) {
-      return { rates: FALLBACK_RATES, lastUpdated: 0, source: 'default' };
-    }
-    const localData = await chrome.storage.local.get(['rates', 'lastUpdated', 'rateSource']);
-    const rates = localData.rates || FALLBACK_RATES;
-    return {
-      rates,
-      lastUpdated: localData.lastUpdated || 0,
-      source: localData.rateSource || 'default'
-    };
-  }
+      const currentlyIgnored = isDomainIgnored(domain, cleanExisting);
+      if (currentlyIgnored) {
+        const filtered = cleanExisting.filter(
+          (entry) =>
+            domain !== entry && !domain.endsWith(`.${entry}`) && !entry.endsWith(`.${domain}`)
+        );
+        return { domain, isIgnored: false, ignoredSites: filtered };
+      }
 
-  /**
-   * Save rates to local storage
-   */
-  async function saveRates(rates, source = 'api') {
-    if (typeof chrome === 'undefined' || !chrome.storage || !chrome.storage.local) {
-      return;
+      return {
+        domain,
+        isIgnored: true,
+        ignoredSites: [...cleanExisting, domain]
+      };
     }
-    await chrome.storage.local.set({
-      rates,
-      lastUpdated: Date.now(),
-      rateSource: source
+
+    /** @param {Record<string, any>} raw */
+    function normalizeSettingsCollections(raw) {
+      const enabledCurrencies = Array.isArray(raw.enabledCurrencies)
+        ? raw.enabledCurrencies
+            .map((c) => Currencies.normalizeCurrencyCode(c))
+            .filter(/** @returns {c is string} */ (c) => Boolean(c))
+        : [...Currencies.DEFAULT_ENABLED_CURRENCIES];
+      const ignoredSites = Array.isArray(raw.ignoredSites)
+        ? Array.from(
+            new Set(
+              raw.ignoredSites
+                .map((s) => normalizeDomain(s))
+                .filter(/** @returns {d is string} */ (d) => Boolean(d))
+            )
+          )
+        : [];
+      const customCurrencies = Array.isArray(raw.customCurrencies)
+        ? raw.customCurrencies
+            .map((item) => {
+              const code = item && Currencies.normalizeCurrencyCode(item.code);
+              const symbol = item && typeof item.symbol === 'string' ? item.symbol.trim() : '';
+              return code && symbol ? { code, symbol } : null;
+            })
+            .filter(/** @returns {x is CustomCurrency} */ (x) => Boolean(x))
+        : [];
+      return { enabledCurrencies, ignoredSites, customCurrencies };
+    }
+
+    /**
+     * Sanitizes raw sync storage data into a complete, immutable-safe `ExtensionSettings` object.
+     * @param {Record<string, any>} raw
+     * @returns {ExtensionSettings}
+     */
+    function normalizeSettingsRecord(raw = {}) {
+      const legacy =
+        raw.thousandSeparator === undefined && raw.separator !== undefined
+          ? resolveLegacySeparator(raw.separator)
+          : null;
+      const { enabledCurrencies, ignoredSites, customCurrencies } =
+        normalizeSettingsCollections(raw);
+      const minRaw = Number(raw.minimumAmount);
+      const throttleRaw = Number(raw.throttleMs);
+      const refreshRaw = Number.parseInt(String(raw.refreshInterval ?? ''), 10);
+
+      return {
+        schemaVersion: SCHEMA_VERSION,
+        enabled: raw.enabled !== false,
+        targetCurrency:
+          Currencies.normalizeCurrencyCode(raw.targetCurrency) || DEFAULT_SETTINGS.targetCurrency,
+        displayMode: raw.displayMode === 'replace' ? 'replace' : 'append',
+        rounding: ['smart', '0', '2', 'none'].includes(raw.rounding)
+          ? raw.rounding
+          : DEFAULT_SETTINGS.rounding,
+        roundingDirection: ['round', 'up', 'down'].includes(raw.roundingDirection)
+          ? raw.roundingDirection
+          : DEFAULT_SETTINGS.roundingDirection,
+        thousandSeparator:
+          legacy !== null
+            ? legacy.thousandSeparator
+            : typeof raw.thousandSeparator === 'string'
+              ? raw.thousandSeparator
+              : DEFAULT_SETTINGS.thousandSeparator,
+        decimalSeparator:
+          legacy !== null ? legacy.decimalSeparator : raw.decimalSeparator === '.' ? '.' : ',',
+        smartThreshold:
+          Number(raw.smartThreshold) > 0
+            ? Number(raw.smartThreshold)
+            : DEFAULT_SETTINGS.smartThreshold,
+        smartStyle: raw.smartStyle === 'slang' ? 'slang' : 'classic',
+        minimumAmount: Number.isFinite(minRaw) && minRaw >= 0 ? minRaw : 0,
+        throttleMs:
+          Number.isFinite(throttleRaw) && throttleRaw >= 0
+            ? Math.min(5000, Math.round(throttleRaw))
+            : DEFAULT_SETTINGS.throttleMs,
+        refreshInterval:
+          Number.isFinite(refreshRaw) && refreshRaw >= 5
+            ? refreshRaw
+            : DEFAULT_SETTINGS.refreshInterval,
+        assumeDollarIsUSD: raw.assumeDollarIsUSD !== false,
+        ignoredSites,
+        theme: ['system', 'light', 'dark'].includes(raw.theme) ? raw.theme : 'system',
+        language: raw.language === 'en' ? 'en' : 'ru',
+        customCurrencies,
+        enabledCurrencies
+      };
+    }
+
+    /**
+     * Resolves default Chrome MV3 storage port if running in an active extension context.
+     * @returns {StoragePort | null}
+     */
+    function getDefaultChromePort() {
+      if (
+        typeof chrome !== 'undefined' &&
+        chrome.storage &&
+        chrome.storage.sync &&
+        chrome.storage.local
+      ) {
+        return chrome.storage;
+      }
+      return null;
+    }
+
+    /**
+     * Creates a deep storage service over an injected `StoragePort` (or `chrome.storage`).
+     * @param {StoragePort | null} [injectedPort]
+     */
+    function createStorage(injectedPort) {
+      const resolvePort = () => injectedPort || getDefaultChromePort();
+
+      async function getSettings() {
+        const port = resolvePort();
+        if (!port) {
+          return normalizeSettingsRecord({});
+        }
+        try {
+          const raw = await port.sync.get(null);
+          return normalizeSettingsRecord(raw);
+        } catch {
+          return normalizeSettingsRecord({});
+        }
+      }
+
+      /**
+       * Saves an allowed subset of sync settings without leaking local secrets like `appId`.
+       * @param {Partial<ExtensionSettings>} partial
+       */
+      async function saveSettings(partial) {
+        const port = resolvePort();
+        if (!port || !partial || typeof partial !== 'object') return;
+
+        /** @type {Record<string, unknown>} */
+        const cleanPatch = {};
+        for (const [key, value] of Object.entries(partial)) {
+          if (ALLOWED_SYNC_KEYS.has(key)) {
+            cleanPatch[key] = value;
+          }
+        }
+        if (Object.keys(cleanPatch).length > 0) {
+          await port.sync.set(cleanPatch);
+        }
+      }
+
+      /**
+       * Runs idempotent v2.4 -> v2.5 (`schemaVersion: 2`) storage migration.
+       */
+      async function runMigrations() {
+        const port = resolvePort();
+        if (!port) return;
+
+        const [syncRaw, localRaw] = await Promise.all([
+          port.sync.get(null),
+          port.local.get([APP_ID_LOCAL_KEY])
+        ]);
+
+        const prevVersion = Number(syncRaw.schemaVersion) || 1;
+        const legacySyncAppId = typeof syncRaw.appId === 'string' ? syncRaw.appId.trim() : '';
+        const existingLocalAppId = typeof localRaw.appId === 'string' ? localRaw.appId.trim() : '';
+
+        if (legacySyncAppId && !existingLocalAppId) {
+          await port.local.set({ [APP_ID_LOCAL_KEY]: legacySyncAppId });
+        }
+
+        const draft = { ...syncRaw };
+        if (prevVersion < SCHEMA_VERSION) {
+          if (draft.minimumAmount === 1 || draft.minimumAmount === undefined) {
+            draft.minimumAmount = DEFAULT_SETTINGS.minimumAmount;
+          }
+          if (draft.throttleMs === 500 || draft.throttleMs === undefined) {
+            draft.throttleMs = DEFAULT_SETTINGS.throttleMs;
+          }
+        }
+
+        const normalized = normalizeSettingsRecord(draft);
+        await port.sync.set(normalized);
+
+        const obsoleteKeys = ['appId', 'separator'].filter((k) => Object.hasOwn(syncRaw, k));
+        if (obsoleteKeys.length > 0) {
+          await port.sync.remove(obsoleteKeys);
+        }
+      }
+
+      async function getAppId() {
+        const port = resolvePort();
+        if (!port) return '';
+        try {
+          const localData = await port.local.get([APP_ID_LOCAL_KEY]);
+          if (typeof localData.appId === 'string') {
+            return localData.appId.trim();
+          }
+          const syncFallback = await port.sync.get(['appId']);
+          return typeof syncFallback.appId === 'string' ? syncFallback.appId.trim() : '';
+        } catch {
+          return '';
+        }
+      }
+
+      /**
+       * @param {string} rawAppId
+       */
+      async function saveAppId(rawAppId) {
+        const port = resolvePort();
+        if (!port) return;
+        const clean = typeof rawAppId === 'string' ? rawAppId.trim() : '';
+        await port.local.set({ [APP_ID_LOCAL_KEY]: clean });
+      }
+
+      async function getRates() {
+        const port = resolvePort();
+        if (!port) {
+          return {
+            rates: { ...Currencies.FALLBACK_RATES },
+            lastUpdated: 0,
+            source: 'default'
+          };
+        }
+        try {
+          const localData = await port.local.get(['rates', 'lastUpdated', 'rateSource']);
+          const hasValidRates =
+            localData.rates &&
+            typeof localData.rates === 'object' &&
+            !Array.isArray(localData.rates);
+          return {
+            rates: hasValidRates
+              ? { ...Currencies.FALLBACK_RATES, ...localData.rates }
+              : { ...Currencies.FALLBACK_RATES },
+            lastUpdated: Number(localData.lastUpdated) || 0,
+            source: hasValidRates ? String(localData.rateSource || 'api') : 'default'
+          };
+        } catch {
+          return {
+            rates: { ...Currencies.FALLBACK_RATES },
+            lastUpdated: 0,
+            source: 'default'
+          };
+        }
+      }
+
+      /**
+       * @param {Record<string, number>} rates
+       * @param {string} [source='api']
+       */
+      async function saveRates(rates, source = 'api') {
+        const port = resolvePort();
+        if (!port) return;
+        await port.local.set({
+          rates,
+          lastUpdated: Date.now(),
+          rateSource: source
+        });
+      }
+
+      /**
+       * @param {string} tabName
+       */
+      async function setTargetOptionsTab(tabName) {
+        const port = resolvePort();
+        if (!port || !tabName) return;
+        await port.local.set({ [TARGET_OPTIONS_TAB_KEY]: String(tabName) });
+      }
+
+      async function consumeTargetOptionsTab() {
+        const port = resolvePort();
+        if (!port) return null;
+        try {
+          const stored = await port.local.get([TARGET_OPTIONS_TAB_KEY]);
+          const tab =
+            typeof stored[TARGET_OPTIONS_TAB_KEY] === 'string'
+              ? stored[TARGET_OPTIONS_TAB_KEY]
+              : null;
+          if (tab) {
+            await port.local.remove([TARGET_OPTIONS_TAB_KEY]);
+          }
+          return tab;
+        } catch {
+          return null;
+        }
+      }
+
+      /**
+       * Subscribes only to storage changes that affect webpage/UI currency conversion,
+       * ignoring transient navigation keys (`targetOptionsTab`) and local `appId` edits.
+       * @param {(event: { area: string, keys: string[] }) => void} listener
+       * @returns {() => void}
+       */
+      function onContentRelevantChange(listener) {
+        const port = resolvePort();
+        if (!port || !port.onChanged) {
+          return () => {};
+        }
+
+        /**
+         * @param {Record<string, unknown>} changes
+         * @param {string} area
+         */
+        const handler = (changes, area) => {
+          if (!changes) return;
+          const keys = Object.keys(changes);
+          if (area === 'sync') {
+            const relevant = keys.filter((k) => ALLOWED_SYNC_KEYS.has(k) && k !== 'schemaVersion');
+            if (relevant.length > 0) {
+              listener({ area, keys: relevant });
+            }
+          } else if (area === 'local') {
+            if (keys.includes('rates')) {
+              listener({ area, keys: ['rates'] });
+            }
+          }
+        };
+
+        port.onChanged.addListener(handler);
+        return () => {
+          if (port.onChanged) {
+            port.onChanged.removeListener(handler);
+          }
+        };
+      }
+
+      return Object.freeze({
+        SCHEMA_VERSION,
+        DEFAULT_SETTINGS,
+        DEFAULT_ENABLED_CURRENCIES: Currencies.DEFAULT_ENABLED_CURRENCIES,
+        FALLBACK_RATES: Currencies.FALLBACK_RATES,
+        normalizeDomain,
+        isDomainIgnored,
+        toggleIgnoredDomain,
+        normalizeSettingsRecord,
+        getSettings,
+        saveSettings,
+        runMigrations,
+        getAppId,
+        saveAppId,
+        getRates,
+        saveRates,
+        setTargetOptionsTab,
+        consumeTargetOptionsTab,
+        onContentRelevantChange
+      });
+    }
+
+    const defaultInstance = createStorage();
+
+    return Object.freeze({
+      createStorage,
+      ...defaultInstance
     });
   }
-
-  return {
-    DEFAULT_SETTINGS,
-    DEFAULT_ENABLED_CURRENCIES,
-    FALLBACK_RATES,
-    getSettings,
-    saveSettings,
-    getRates,
-    saveRates
-  };
-});
+);

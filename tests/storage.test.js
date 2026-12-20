@@ -1,0 +1,289 @@
+const { describe, it } = require('node:test');
+const assert = require('node:assert/strict');
+const StorageModule = require('../src/shared/storage.js');
+
+/**
+ * In-memory fake chrome.storage port for deterministic adapter testing.
+ * @param {Record<string, any>} [initialSync]
+ * @param {Record<string, any>} [initialLocal]
+ */
+function createFakeStoragePort(initialSync = {}, initialLocal = {}) {
+  /** @type {{ sync: Record<string, any>, local: Record<string, any> }} */
+  const state = {
+    sync: structuredClone(initialSync),
+    local: structuredClone(initialLocal)
+  };
+  /** @type {Array<(changes: Record<string, {oldValue?: unknown, newValue?: unknown}>, area: string) => void>} */
+  const listeners = [];
+
+  /** @param {'sync' | 'local'} areaName */
+  function makeArea(areaName) {
+    return {
+      /** @param {string | string[] | null} [keys] */
+      async get(keys) {
+        const store = state[areaName];
+        if (keys === null || keys === undefined) {
+          return structuredClone(store);
+        }
+        const keyList = Array.isArray(keys) ? keys : [keys];
+        /** @type {Record<string, unknown>} */
+        const out = {};
+        for (const k of keyList) {
+          if (Object.hasOwn(store, k)) {
+            out[k] = structuredClone(store[k]);
+          }
+        }
+        return out;
+      },
+      /** @param {Record<string, any>} items */
+      async set(items) {
+        const store = state[areaName];
+        /** @type {Record<string, {oldValue?: unknown, newValue?: unknown}>} */
+        const changes = {};
+        for (const [k, v] of Object.entries(items)) {
+          const oldValue = store[k];
+          store[k] = structuredClone(v);
+          changes[k] = { oldValue, newValue: structuredClone(v) };
+        }
+        for (const fn of listeners) {
+          fn(changes, areaName);
+        }
+      },
+      /** @param {string | string[]} keys */
+      async remove(keys) {
+        const store = state[areaName];
+        const keyList = Array.isArray(keys) ? keys : [keys];
+        /** @type {Record<string, {oldValue?: unknown, newValue?: unknown}>} */
+        const changes = {};
+        for (const k of keyList) {
+          if (Object.hasOwn(store, k)) {
+            const oldValue = store[k];
+            delete store[k];
+            changes[k] = { oldValue, newValue: undefined };
+          }
+        }
+        if (Object.keys(changes).length > 0) {
+          for (const fn of listeners) {
+            fn(changes, areaName);
+          }
+        }
+      }
+    };
+  }
+
+  return {
+    state,
+    port: {
+      sync: makeArea('sync'),
+      local: makeArea('local'),
+      onChanged: {
+        /** @param {any} fn */
+        addListener(fn) {
+          listeners.push(fn);
+        },
+        /** @param {any} fn */
+        removeListener(fn) {
+          const idx = listeners.indexOf(fn);
+          if (idx !== -1) listeners.splice(idx, 1);
+        }
+      }
+    }
+  };
+}
+
+describe('CurrencyExt.storage - Defaults & Schema v2 Migration', () => {
+  it('returns v2.5 defaults on empty storage (roundingDirection="round", minimumAmount=0, throttleMs=150)', async () => {
+    const { port } = createFakeStoragePort();
+    const store = StorageModule.createStorage(port);
+
+    const settings = await store.getSettings();
+    assert.equal(settings.roundingDirection, 'round');
+    assert.equal(settings.minimumAmount, 0);
+    assert.equal(settings.throttleMs, 150);
+    assert.equal(settings.targetCurrency, 'RUB');
+    assert.equal(settings.enabledCurrencies.length, 15);
+    assert.equal(Object.hasOwn(settings, 'appId'), false);
+  });
+
+  it('preserves explicitly empty enabledCurrencies: [] instead of resetting to 15 defaults', async () => {
+    const { port } = createFakeStoragePort({
+      schemaVersion: 2,
+      enabledCurrencies: []
+    });
+    const store = StorageModule.createStorage(port);
+
+    const settings = await store.getSettings();
+    assert.deepEqual(settings.enabledCurrencies, []);
+  });
+
+  it('migrates v2.4 sync storage to schemaVersion 2: moves appId to local, resets unexposed minimumAmount=1 & throttleMs=500, migrates legacy separator', async () => {
+    const { port, state } = createFakeStoragePort(
+      {
+        appId: '  secret-oxr-key-123  ',
+        separator: '.',
+        minimumAmount: 1,
+        throttleMs: 500,
+        roundingDirection: 'up',
+        enabled: true
+      },
+      {}
+    );
+    const store = StorageModule.createStorage(port);
+
+    await store.runMigrations();
+
+    assert.equal(state.sync.schemaVersion, 2);
+    assert.equal(state.sync.appId, undefined);
+    assert.equal(state.sync.separator, undefined);
+    assert.equal(state.sync.thousandSeparator, '.');
+    assert.equal(state.sync.decimalSeparator, ',');
+    assert.equal(state.sync.minimumAmount, 0);
+    assert.equal(state.sync.throttleMs, 150);
+    assert.equal(state.local.appId, 'secret-oxr-key-123');
+
+    const appId = await store.getAppId();
+    assert.equal(appId, 'secret-oxr-key-123');
+  });
+
+  it('does not overwrite existing local.appId or user-customized v2 settings on repeat runMigrations()', async () => {
+    const { port, state } = createFakeStoragePort(
+      {
+        schemaVersion: 2,
+        minimumAmount: 1,
+        throttleMs: 500
+      },
+      {
+        appId: 'already-local-key'
+      }
+    );
+    const store = StorageModule.createStorage(port);
+
+    await store.runMigrations();
+
+    assert.equal(state.sync.minimumAmount, 1);
+    assert.equal(state.sync.throttleMs, 500);
+    assert.equal(state.local.appId, 'already-local-key');
+  });
+
+  it('saves and retrieves 16-currency fallback rates when local cache is empty', async () => {
+    const { port } = createFakeStoragePort();
+    const store = StorageModule.createStorage(port);
+
+    const initial = await store.getRates();
+    assert.equal(initial.source, 'default');
+    assert.equal(initial.lastUpdated, 0);
+    assert.equal(initial.rates.USD, 1);
+    assert.ok(initial.rates.GBP > 0);
+    assert.ok(initial.rates.KZT > 0);
+
+    await store.saveRates({ USD: 1, RUB: 95.5 }, 'public_api');
+    const cached = await store.getRates();
+    assert.equal(cached.rates.RUB, 95.5);
+    assert.equal(cached.source, 'public_api');
+    assert.ok(cached.lastUpdated > 0);
+  });
+});
+
+describe('CurrencyExt.storage - Domain Boundary Matching & Per-Site Toggle', () => {
+  it('normalizes raw URLs and domains while rejecting invalid or single-char noise', () => {
+    assert.equal(StorageModule.normalizeDomain('https://www.Ebay.com/itm/123?foo=bar'), 'ebay.com');
+    assert.equal(StorageModule.normalizeDomain('  sub.bank.ru:8443/login '), 'sub.bank.ru');
+    assert.equal(StorageModule.normalizeDomain('localhost'), 'localhost');
+    assert.equal(StorageModule.normalizeDomain('ftp://files.example.com'), null);
+    assert.equal(StorageModule.normalizeDomain('a.b'), 'a.b');
+    assert.equal(StorageModule.normalizeDomain('ab'), null);
+    assert.equal(StorageModule.normalizeDomain(null), null);
+    assert.equal(StorageModule.normalizeDomain(''), null);
+    assert.equal(StorageModule.normalizeDomain('   '), null);
+    assert.equal(StorageModule.normalizeDomain('not a domain'), null);
+    assert.deepEqual(StorageModule.toggleIgnoredDomain('', ['ebay.com']), {
+      domain: null,
+      isIgnored: false,
+      ignoredSites: ['ebay.com']
+    });
+    assert.equal(StorageModule.normalizeSettingsRecord({ separator: ',' }).thousandSeparator, ',');
+    assert.equal(StorageModule.normalizeSettingsRecord({ separator: ' ' }).thousandSeparator, ' ');
+  });
+
+  it('falls back safely to defaults when storage port throws', async () => {
+    const brokenStore = StorageModule.createStorage({
+      sync: {
+        async get() {
+          throw new Error('Context invalidated');
+        },
+        async set() {},
+        async remove() {}
+      },
+      local: {
+        async get() {
+          throw new Error('Context invalidated');
+        },
+        async set() {},
+        async remove() {}
+      }
+    });
+    const settings = await brokenStore.getSettings();
+    assert.equal(settings.targetCurrency, 'RUB');
+    const rates = await brokenStore.getRates();
+    assert.equal(rates.source, 'default');
+    assert.equal(await brokenStore.getAppId(), '');
+    assert.equal(await brokenStore.consumeTargetOptionsTab(), null);
+    const unsub = brokenStore.onContentRelevantChange(() => {});
+    unsub();
+  });
+
+  it('matches exact domains and subdomains without substring false positives (x.com vs netflix.com)', () => {
+    const ignored = ['x.com', 'bank.ru'];
+
+    assert.equal(StorageModule.isDomainIgnored('x.com', ignored), true);
+    assert.equal(StorageModule.isDomainIgnored('www.x.com', ignored), true);
+    assert.equal(StorageModule.isDomainIgnored('mobile.x.com', ignored), true);
+    assert.equal(StorageModule.isDomainIgnored('netflix.com', ignored), false);
+    assert.equal(StorageModule.isDomainIgnored('box.com', ignored), false);
+    assert.equal(StorageModule.isDomainIgnored('notbank.ru', ignored), false);
+    assert.equal(StorageModule.isDomainIgnored('my.bank.ru', ignored), true);
+  });
+
+  it('toggles domain in ignoredSites immutably (including removing parent/subdomain matches)', () => {
+    const original = Object.freeze(['ebay.com']);
+    const paused = StorageModule.toggleIgnoredDomain('https://www.github.com/trazxdxne', original);
+    assert.equal(paused.isIgnored, true);
+    assert.equal(paused.domain, 'github.com');
+    assert.deepEqual(paused.ignoredSites, ['ebay.com', 'github.com']);
+
+    const resumed = StorageModule.toggleIgnoredDomain('gist.github.com', paused.ignoredSites);
+    assert.equal(resumed.isIgnored, false);
+    assert.deepEqual(resumed.ignoredSites, ['ebay.com']);
+  });
+});
+
+describe('CurrencyExt.storage - Filtered Change Watcher & Transient Tab Key', () => {
+  it('ignores transient local UI keys like targetOptionsTab and appId in content-script watcher', async () => {
+    const { port } = createFakeStoragePort();
+    const store = StorageModule.createStorage(port);
+    /** @type {Array<{ area: string, keys: string[] }>} */
+    const events = [];
+    const unsubscribe = store.onContentRelevantChange((evt) => events.push(evt));
+
+    await store.setTargetOptionsTab('sites');
+    await store.saveAppId('new-key');
+    assert.equal(events.length, 0);
+
+    const consumed = await store.consumeTargetOptionsTab();
+    assert.equal(consumed, 'sites');
+    assert.equal(await store.consumeTargetOptionsTab(), null);
+    assert.equal(events.length, 0);
+
+    await store.saveSettings({ rounding: 'smart' });
+    assert.equal(events.length, 1);
+    assert.equal(events[0].area, 'sync');
+
+    await store.saveRates({ USD: 1, RUB: 88 }, 'public_api');
+    assert.equal(events.length, 2);
+    assert.equal(events[1].area, 'local');
+
+    unsubscribe();
+    await store.saveSettings({ rounding: '2' });
+    assert.equal(events.length, 2);
+  });
+});

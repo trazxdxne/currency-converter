@@ -1,0 +1,215 @@
+// @ts-check
+const fs = require('node:fs');
+const http = require('node:http');
+const os = require('node:os');
+const path = require('node:path');
+const { test, expect, chromium } = require('@playwright/test');
+
+const EXTENSION_PATH = path.resolve(__dirname, '..', '..');
+
+const DETERMINISTIC_RATES = Object.freeze({
+  USD: 1,
+  EUR: 0.9,
+  RUB: 90,
+  GBP: 0.78,
+  CNY: 7.25,
+  KZT: 475,
+  BYN: 3.28,
+  TRY: 33.5,
+  UAH: 41.2,
+  PLN: 3.95,
+  CZK: 23.5,
+  JPY: 155,
+  CAD: 1.37,
+  AUD: 1.52,
+  CHF: 0.89,
+  GEL: 2.7,
+  AMD: 390
+});
+
+const SHOP_HTML = `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Test Storefront</title></head>
+<body>
+  <main>
+    <p id="usdItem">Starter plan: $100</p>
+    <p id="multItem">Enterprise tier: $1.5k</p>
+    <p id="eurDashItem">European deal: 500,- €</p>
+    <p id="bareDashItem">Catalog code: 1 200,-</p>
+    <p id="bynLowerItem">Minsk coffee: 12 br</p>
+    <p id="amdValidItem">Yerevan transfer: 3900 AMD</p>
+    <p id="amdCpuItem">Processor bundle: 500 AMD Ryzen 7 7800X3D</p>
+    <div id="siblingItem"><span>$</span><span>60</span></div>
+    <button id="loadMoreBtn" type="button">Load flash deal</button>
+    <div id="dynamicHost"></div>
+  </main>
+  <script>
+    document.getElementById('loadMoreBtn').addEventListener('click', () => {
+      const p = document.createElement('p');
+      p.id = 'dynamicDeal';
+      p.textContent = 'Flash addon: $20';
+      document.getElementById('dynamicHost').appendChild(p);
+    });
+  </script>
+</body>
+</html>`;
+
+test.describe('Unpacked MV3 Extension E2E', () => {
+  /** @type {http.Server} */
+  let server;
+  let baseUrl = '';
+  /** @type {string} */
+  let userDataDir;
+  /** @type {import('@playwright/test').BrowserContext} */
+  let context;
+  let extensionId = '';
+
+  test.beforeAll(async () => {
+    server = http.createServer((req, res) => {
+      if (req.url?.startsWith('/shop')) {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end(SHOP_HTML);
+        return;
+      }
+      res.writeHead(404);
+      res.end('Not found');
+    });
+
+    await new Promise((resolve) => {
+      server.listen(0, '127.0.0.1', () => resolve(undefined));
+    });
+    const addr = /** @type {import('node:net').AddressInfo} */ (server.address());
+    baseUrl = `http://127.0.0.1:${addr.port}`;
+
+    userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cur-conv-mv3-'));
+    context = await chromium.launchPersistentContext(userDataDir, {
+      channel: 'chromium',
+      headless: true,
+      args: [`--disable-extensions-except=${EXTENSION_PATH}`, `--load-extension=${EXTENSION_PATH}`]
+    });
+
+    await context.route('https://**/*', (route) => {
+      const url = route.request().url();
+      if (
+        url.includes('openexchangerates.org') ||
+        url.includes('open.er-api.com') ||
+        url.includes('exchangerate-api.com')
+      ) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ rates: DETERMINISTIC_RATES })
+        });
+      }
+      return route.abort();
+    });
+
+    let [sw] = context.serviceWorkers();
+    if (!sw) {
+      sw = await context.waitForEvent('serviceworker');
+    }
+    extensionId = new URL(sw.url()).host;
+
+    await sw.evaluate(async (rates) => {
+      const ext = /** @type {any} */ (globalThis).CurrencyExt;
+      await ext.storage.runMigrations();
+      await ext.storage.saveRates(rates, 'public_api');
+    }, DETERMINISTIC_RATES);
+  });
+
+  test.afterAll(async () => {
+    if (context) await context.close();
+    if (server) {
+      await new Promise((resolve) => server.close(() => resolve(undefined)));
+    }
+    if (userDataDir) {
+      fs.rmSync(userDataDir, { recursive: true, force: true });
+    }
+  });
+
+  test('converts webpage prices, enforces dash/AMD guards, syncs Popup per-site pause, and applies Options live', async () => {
+    const shopPage = await context.newPage();
+    await shopPage.goto(`${baseUrl}/shop`);
+
+    // 1. Verify initial DOM conversion and audited false-positive guards
+    await expect(shopPage.locator('#usdItem .cur-conv-rub')).toContainText('9 000 ₽');
+    await expect(shopPage.locator('#multItem .cur-conv-rub')).toContainText('135 000 ₽');
+    await expect(shopPage.locator('#eurDashItem .cur-conv-rub')).toContainText('50 000 ₽');
+    await expect(shopPage.locator('#bynLowerItem .cur-conv-rub')).toContainText('329 ₽');
+    await expect(shopPage.locator('#siblingItem .cur-conv-rub')).toContainText('5 400 ₽');
+
+    await expect(shopPage.locator('#bareDashItem .cur-conv-wrap')).toHaveCount(0);
+    await expect(shopPage.locator('#amdValidItem .cur-conv-wrap')).toHaveCount(0);
+    await expect(shopPage.locator('#amdCpuItem .cur-conv-wrap')).toHaveCount(0);
+
+    // Dynamic MutationObserver conversion
+    await shopPage.click('#loadMoreBtn');
+    await expect(shopPage.locator('#dynamicDeal .cur-conv-rub')).toContainText('1 800 ₽');
+
+    // 2. Popup Current Website Pause / Resume without "tabs" permission
+    const popupPage = await context.newPage();
+    await popupPage.goto(`chrome-extension://${extensionId}/src/popup/popup.html`);
+    await shopPage.bringToFront();
+    await popupPage.reload();
+
+    await expect(popupPage.locator('#currentSiteDomain')).toHaveText('127.0.0.1');
+    await expect(popupPage.locator('#toggleSiteBtn')).toBeEnabled();
+
+    // Pause current site -> shopPage immediately reverts all conversions
+    await popupPage.locator('#toggleSiteBtn').click();
+    await expect(shopPage.locator('.cur-conv-wrap')).toHaveCount(0);
+
+    // Resume current site -> shopPage immediately re-converts
+    await popupPage.locator('#toggleSiteBtn').click();
+    await expect(shopPage.locator('#usdItem .cur-conv-rub')).toContainText('9 000 ₽');
+    await expect(shopPage.locator('#dynamicDeal .cur-conv-rub')).toContainText('1 800 ₽');
+
+    // 3. Options Scanner minimumAmount, local-only masked appId, and Clear vs Reset presets
+    const optionsPage = await context.newPage();
+    await optionsPage.goto(`chrome-extension://${extensionId}/src/options/options.html`);
+
+    await optionsPage.locator('#tab-sites').click();
+    const minInput = optionsPage.locator('#minimumAmount');
+    await minInput.fill('50');
+    await expect(optionsPage.locator('#optionsSaveIndicator')).toHaveAttribute(
+      'data-state',
+      'saved'
+    );
+
+    // $20 flash deal is below minimumAmount=50 and reverts on shopPage, while $100 stays converted
+    await expect(shopPage.locator('#dynamicDeal .cur-conv-wrap')).toHaveCount(0);
+    await expect(shopPage.locator('#usdItem .cur-conv-rub')).toContainText('9 000 ₽');
+
+    // Masked local-only appId secret
+    const appIdInput = optionsPage.locator('#appId');
+    await expect(appIdInput).toHaveAttribute('type', 'password');
+    await appIdInput.fill('e2e-local-app-id');
+    await optionsPage.locator('#toggleAppIdBtn').click();
+    await expect(appIdInput).toHaveAttribute('type', 'text');
+    await expect(optionsPage.locator('#optionsSaveIndicator')).toHaveAttribute(
+      'data-state',
+      'saved'
+    );
+
+    const storageSnapshot = await optionsPage.evaluate(async () => {
+      const syncRaw = await chrome.storage.sync.get(null);
+      const localRaw = await chrome.storage.local.get(['appId']);
+      return { syncHasAppId: Object.hasOwn(syncRaw, 'appId'), localAppId: localRaw.appId };
+    });
+    expect(storageSnapshot.syncHasAppId).toBe(false);
+    expect(storageSnapshot.localAppId).toBe('e2e-local-app-id');
+
+    // Tab 1 All (enables AMD with hardware filter), Clear ([]), and Reset (15 defaults)
+    await optionsPage.locator('#tab-general').click();
+    await optionsPage.locator('#presetAllBtn').click();
+    await expect(shopPage.locator('#amdValidItem .cur-conv-rub')).toContainText('900 ₽');
+    await expect(shopPage.locator('#amdCpuItem .cur-conv-wrap')).toHaveCount(0);
+
+    await optionsPage.locator('#presetClearBtn').click();
+    await expect(shopPage.locator('.cur-conv-wrap')).toHaveCount(0);
+
+    await optionsPage.locator('#presetResetBtn').click();
+    await expect(optionsPage.locator('#sourceCurrenciesChipsContainer .chip')).toHaveCount(15);
+    await expect(shopPage.locator('#usdItem .cur-conv-rub')).toContainText('9 000 ₽');
+  });
+});

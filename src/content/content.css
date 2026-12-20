@@ -1,5 +1,7 @@
 /**
- * Converted currency badge and text styles (UX Redesign)
+ * In-page converted currency badge with adaptive contrast across light and dark surfaces.
+ * Blending surrounding currentColor with emerald preserves readable contrast on both
+ * light backgrounds and dark-themed websites regardless of OS color-scheme.
  */
 .cur-conv-wrap {
   display: inline;
@@ -10,17 +12,25 @@
   display: inline;
   white-space: nowrap;
   color: #047857;
+  color: color-mix(in srgb, currentColor 36%, #10b981);
   font-weight: 600;
   font-size: 0.95em;
   cursor: help;
-  border-bottom: 1.5px dotted #10b981;
+  border-bottom: 1.5px dotted rgba(16, 185, 129, 0.75);
   padding: 0 2px;
   border-radius: 3px;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-bottom-style 0.15s ease;
+}
+
+@media (prefers-color-scheme: dark) {
+  .cur-conv-wrap .cur-conv-rub {
+    color: #34d399;
+    color: color-mix(in srgb, currentColor 36%, #34d399);
+  }
 }
 
 .cur-conv-wrap .cur-conv-rub:hover {
-  background-color: rgba(16, 185, 129, 0.15);
+  background-color: rgba(16, 185, 129, 0.18);
   border-bottom-style: solid;
 }
 
@@ -28,10 +38,16 @@
   color: inherit;
   font-weight: inherit;
   font-size: inherit;
-  border-bottom: 1.5px dotted rgba(16, 185, 129, 0.6);
+  border-bottom: 1.5px dotted rgba(16, 185, 129, 0.65);
 }
 
 .cur-conv-wrap.cur-conv-replace .cur-conv-rub:hover {
-  background-color: rgba(16, 185, 129, 0.15);
+  background-color: rgba(16, 185, 129, 0.18);
   border-bottom-style: solid;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cur-conv-wrap .cur-conv-rub {
+    transition: none;
+  }
 }
