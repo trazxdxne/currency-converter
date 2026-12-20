@@ -101,8 +101,11 @@
       THB: '฿'
     });
 
+    /** @type {ReadonlyArray<string>} */
+    const PREFIX_SYMBOL_CURRENCIES = Object.freeze(['USD', 'GBP', 'CAD', 'AUD']);
+
     /** @type {ReadonlySet<string>} */
-    const PREFIX_SYMBOL_CURRENCIES = new Set(['USD', 'GBP', 'CAD', 'AUD']);
+    const PREFIX_SYMBOL_SET = new Set(PREFIX_SYMBOL_CURRENCIES);
 
     /** @type {ReadonlySet<string>} */
     const EUROPEAN_DOT_THOUSAND_CURRENCIES = new Set([
@@ -289,7 +292,7 @@
      */
     function isPrefixSymbol(code) {
       const upper = typeof code === 'string' ? code.toUpperCase() : '';
-      return PREFIX_SYMBOL_CURRENCIES.has(upper);
+      return PREFIX_SYMBOL_SET.has(upper);
     }
 
     /**

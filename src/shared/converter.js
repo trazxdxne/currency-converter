@@ -396,7 +396,8 @@
     function safeCall(fn) {
       try {
         return fn() || null;
-      } catch {
+      } catch (err) {
+        console.warn('[CurrencyConverter] context callback failed:', err);
         return null;
       }
     }
@@ -672,12 +673,12 @@
       });
     }
 
-    return {
+    return Object.freeze({
       MULTIPLIERS,
       compile,
       convert,
       parseNumber,
       parseMultiplier
-    };
+    });
   }
 );

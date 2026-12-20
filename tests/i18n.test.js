@@ -40,6 +40,8 @@ describe('CurrencyExt.i18n - Dictionary Parity & Neutral Copy', () => {
     assert.match(I18n.formatRateSource('cache', 'ru'), /Кэш/i);
     assert.match(I18n.formatRateSource('unknown_provider', 'en'), /Fallback/i);
     assert.equal(I18n.t('ru', 'nonExistentKey'), 'nonExistentKey');
+    assert.equal(/** @type {any} */ (I18n).getTranslation, undefined);
+    assert.equal(/** @type {any} */ (globalThis).CurrencyI18n, undefined);
   });
 });
 

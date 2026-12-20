@@ -60,8 +60,13 @@ function createFakeStorage(initialSync = {}, initialLocal = {}, failSave = false
   };
 }
 
-/** @param {{ sync?: Record<string, any>, local?: Record<string, any>, failSave?: boolean }} [opts] */
-function mountOptions({ sync = { language: 'en' }, local = {}, failSave = false } = {}) {
+/** @param {{ sync?: Record<string, any>, local?: Record<string, any>, failSave?: boolean, failSendMessage?: boolean }} [opts] */
+function mountOptions({
+  sync = { language: 'en' },
+  local = {},
+  failSave = false,
+  failSendMessage = false
+} = {}) {
   const Options = require('../src/options/options.js');
   const html = fs.readFileSync(OPTIONS_HTML_PATH, 'utf8');
   const { document, window } = /** @type {any} */ (parseHTML(html));
@@ -87,7 +92,11 @@ function mountOptions({ sync = { language: 'en' }, local = {}, failSave = false 
   const runtime = {
     sendMessage(/** @type {any} */ msg, /** @type {any} */ cb) {
       messages.push(msg);
+      if (failSendMessage) {
+        return Promise.reject(new Error('Receiving end does not exist'));
+      }
       if (cb) cb({ success: true });
+      return Promise.resolve({ success: true });
     }
   };
 
@@ -265,6 +274,31 @@ describe('CurrencyExt.options - WAI-ARIA Keyboard Tabs & Autosave Error Recovery
 
     assert.equal(ctx.document.getElementById('saveStatusText').textContent, 'Failed to save');
     assert.equal(ctx.document.getElementById('optionsSaveIndicator').dataset.state, 'error');
+  });
+
+  it('catches runtime.sendMessage rejections on updateAlarm and refreshRates and reports error state', async () => {
+    const ctx = mountOptions({
+      sync: { language: 'en', refreshInterval: 60 },
+      local: { appId: 'old-key' },
+      failSendMessage: true
+    });
+    await ctx.init();
+
+    const interval = ctx.document.getElementById('refreshInterval');
+    interval.value = '15';
+    interval.dispatchEvent(new ctx.window.Event('change'));
+    await new Promise((r) => setTimeout(r, 30));
+
+    assert.equal(ctx.document.getElementById('optionsSaveIndicator').dataset.state, 'error');
+    assert.equal(ctx.document.getElementById('saveStatusText').textContent, 'Failed to save');
+
+    const appId = ctx.document.getElementById('appId');
+    appId.value = 'new-key';
+    appId.dispatchEvent(new ctx.window.Event('input'));
+    await new Promise((r) => setTimeout(r, 30));
+
+    assert.equal(ctx.document.getElementById('optionsSaveIndicator').dataset.state, 'error');
+    assert.equal(ctx.document.getElementById('saveStatusText').textContent, 'Failed to save');
   });
 
   it('manages domain chips, custom currencies, presets, separator conflict guards, and language/theme switches', async () => {
