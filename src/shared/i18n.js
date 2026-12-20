@@ -13,7 +13,6 @@
     module.exports = api;
   }
   ns.i18n = api;
-  root.CurrencyI18n = api;
 })(
   /** @type {any} */ (typeof globalThis !== 'undefined' ? globalThis : this),
   (/** @type {any} */ Currencies) => {
@@ -504,7 +503,6 @@
     return Object.freeze({
       DICTIONARIES,
       t,
-      getTranslation: t,
       applyI18n,
       applyTheme,
       setSelectValue,

@@ -99,18 +99,31 @@ describe('CurrencyExt.rateService - provider chain', () => {
     assert.match(env.calls[0].url, /open\.er-api\.com/);
   });
 
-  it('rejects payloads missing USD/RUB or holding non-numeric rates', async () => {
+  it('rejects payloads missing USD/RUB, non-numeric rates, or invalid currency code keys', async () => {
     const env = makeEnv({
       appId: 'k',
       responses: [
         jsonResponse({ rates: { USD: 1, EUR: 0.9 } }),
         jsonResponse({ rates: { USD: 1, RUB: 'x' } }),
-        jsonResponse({ rates: { USD: 1, RUB: 90, EUR: -3, BAD: Number.NaN, OK: 2 } })
+        jsonResponse({
+          rates: {
+            USD: 1,
+            RUB: 90,
+            EUR: -3,
+            BAD: Number.NaN,
+            usd: 1.1,
+            TOOLONG: 5,
+            A: 2,
+            123: 4,
+            OK: 2
+          }
+        })
       ]
     });
     const result = await env.service.refresh();
     assert.equal(result.success, true);
     assert.deepEqual(result.rates, { USD: 1, RUB: 90, OK: 2 });
+    assert.equal(Object.isFrozen(RateService), true);
   });
 
   it('serves cached rates when every provider fails and reports failure with no cache', async () => {
