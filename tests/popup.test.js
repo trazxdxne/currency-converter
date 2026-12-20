@@ -145,14 +145,14 @@ function mountPopup({
 }
 
 describe('CurrencyExt.popup - Per-Site Pause Card & Permission-Trimmed Navigation', () => {
-  it('syncs Current Website Pause/Resume card two-way with settings.ignoredSites and version v2.5', async () => {
+  it('syncs Current Website Pause/Resume card two-way with settings.ignoredSites and version v2.5.0', async () => {
     const ctx = mountPopup({
       sync: { language: 'en', ignoredSites: [] },
       activeTabs: [{ id: 10, url: 'https://shop.ebay.com/deals' }]
     });
     await ctx.init();
 
-    assert.equal(ctx.document.querySelector('.version-badge').textContent.trim(), 'v2.5');
+    assert.equal(ctx.document.querySelector('.version-badge').textContent.trim(), 'v2.5.0');
     assert.equal(ctx.document.getElementById('currentSiteDomain').textContent, 'shop.ebay.com');
     assert.equal(ctx.document.getElementById('currentSiteBadge').textContent, 'Active');
     assert.equal(ctx.document.getElementById('toggleSiteBtn').textContent.trim(), 'Pause');

@@ -434,6 +434,12 @@
         : res.formatted;
     }
 
+    /** @param {Record<string, any>} payload */
+    async function sendRuntimeMessage(payload) {
+      if (!runtime || typeof runtime.sendMessage !== 'function') return;
+      await Promise.resolve(runtime.sendMessage(payload));
+    }
+
     function triggerAutoSave() {
       setSaveState('saving');
       if (autoSaveTimer) clearTimeout(autoSaveTimer);
@@ -453,11 +459,11 @@
           currentSettings = { ...currentSettings, ...draft };
 
           if (intervalChanged) {
+            await sendRuntimeMessage({ action: 'updateAlarm', interval: draft.refreshInterval });
             lastSavedInterval = draft.refreshInterval;
-            runtime.sendMessage({ action: 'updateAlarm', interval: draft.refreshInterval });
           }
           if (appIdChanged) {
-            runtime.sendMessage({ action: 'refreshRates' });
+            await sendRuntimeMessage({ action: 'refreshRates' });
           }
           setSaveState('saved');
         } catch (err) {
@@ -471,6 +477,22 @@
       const revealed = appIdInput.getAttribute('type') === 'text';
       toggleAppIdBtn.setAttribute('aria-pressed', revealed ? 'true' : 'false');
       toggleAppIdBtn.textContent = i18n.t(activeLang(), revealed ? 'hideAppId' : 'showAppId');
+    }
+
+    /** @param {Record<string, any>} settings */
+    function populateFormattingControls(settings) {
+      i18n.setSelectValue(roundingSelect, settings.rounding || '0');
+      i18n.setSelectValue(roundingDirectionSelect, settings.roundingDirection || 'round');
+      i18n.setSelectValue(smartThresholdSelect, String(settings.smartThreshold || 100000));
+      i18n.setSelectValue(smartStyleSelect, settings.smartStyle || 'classic');
+      i18n.setSelectValue(
+        thousandSeparatorSelect,
+        settings.thousandSeparator !== undefined ? settings.thousandSeparator : ' '
+      );
+      i18n.setSelectValue(decimalSeparatorSelect, settings.decimalSeparator || ',');
+      minimumAmountInput.value = String(settings.minimumAmount ?? 0);
+      i18n.setSelectValue(throttleMsSelect, String(settings.throttleMs ?? 150));
+      i18n.setSelectValue(refreshIntervalSelect, String(settings.refreshInterval || 60));
     }
 
     /** @param {Record<string, any>} settings */
@@ -491,19 +513,7 @@
       modeAppendRadio.checked = settings.displayMode !== 'replace';
       assumeDollarCheckbox.checked = settings.assumeDollarIsUSD !== false;
 
-      i18n.setSelectValue(roundingSelect, settings.rounding || '0');
-      i18n.setSelectValue(roundingDirectionSelect, settings.roundingDirection || 'round');
-      i18n.setSelectValue(smartThresholdSelect, String(settings.smartThreshold || 100000));
-      i18n.setSelectValue(smartStyleSelect, settings.smartStyle || 'classic');
-      i18n.setSelectValue(
-        thousandSeparatorSelect,
-        settings.thousandSeparator !== undefined ? settings.thousandSeparator : ' '
-      );
-      i18n.setSelectValue(decimalSeparatorSelect, settings.decimalSeparator || ',');
-
-      minimumAmountInput.value = String(settings.minimumAmount ?? 0);
-      i18n.setSelectValue(throttleMsSelect, String(settings.throttleMs ?? 150));
-      i18n.setSelectValue(refreshIntervalSelect, String(settings.refreshInterval || 60));
+      populateFormattingControls(settings);
       appIdInput.value = lastSavedAppId;
       syncAppIdToggleButton();
 

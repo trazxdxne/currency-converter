@@ -16,10 +16,8 @@
   if (!root.CurrencyExt) root.CurrencyExt = {};
   const ns = /** @type {Record<string, unknown>} */ (root.CurrencyExt);
   ns.storage = api;
-  // Backward-compatible global alias during transition
-  root.CurrencyStorage = api;
 })(
-  /** @type {typeof globalThis & { CurrencyExt?: Record<string, unknown>, CurrencyStorage?: unknown }} */ (
+  /** @type {typeof globalThis & { CurrencyExt?: Record<string, unknown> }} */ (
     typeof globalThis !== 'undefined' ? globalThis : this
   ),
   (/** @type {any} */ Currencies) => {
@@ -94,6 +92,7 @@
     });
 
     const ALLOWED_SYNC_KEYS = new Set(Object.keys(DEFAULT_SETTINGS));
+    const NON_CONTENT_SYNC_KEYS = new Set(['schemaVersion', 'theme', 'refreshInterval']);
 
     /**
      * Resolves legacy `separator` setting into separated thousand and decimal separators.
@@ -226,27 +225,22 @@
     }
 
     /**
-     * Sanitizes raw sync storage data into a complete, immutable-safe `ExtensionSettings` object.
      * @param {Record<string, any>} raw
-     * @returns {ExtensionSettings}
+     * @returns {{
+     *   rounding: ExtensionSettings['rounding'],
+     *   roundingDirection: ExtensionSettings['roundingDirection'],
+     *   thousandSeparator: string,
+     *   decimalSeparator: string,
+     *   smartThreshold: number,
+     *   smartStyle: ExtensionSettings['smartStyle']
+     * }}
      */
-    function normalizeSettingsRecord(raw = {}) {
+    function normalizeFormattingSettings(raw) {
       const legacy =
         raw.thousandSeparator === undefined && raw.separator !== undefined
           ? resolveLegacySeparator(raw.separator)
           : null;
-      const { enabledCurrencies, ignoredSites, customCurrencies } =
-        normalizeSettingsCollections(raw);
-      const minRaw = Number(raw.minimumAmount);
-      const throttleRaw = Number(raw.throttleMs);
-      const refreshRaw = Number.parseInt(String(raw.refreshInterval ?? ''), 10);
-
       return {
-        schemaVersion: SCHEMA_VERSION,
-        enabled: raw.enabled !== false,
-        targetCurrency:
-          Currencies.normalizeCurrencyCode(raw.targetCurrency) || DEFAULT_SETTINGS.targetCurrency,
-        displayMode: raw.displayMode === 'replace' ? 'replace' : 'append',
         rounding: ['smart', '0', '2', 'none'].includes(raw.rounding)
           ? raw.rounding
           : DEFAULT_SETTINGS.rounding,
@@ -265,7 +259,29 @@
           Number(raw.smartThreshold) > 0
             ? Number(raw.smartThreshold)
             : DEFAULT_SETTINGS.smartThreshold,
-        smartStyle: raw.smartStyle === 'slang' ? 'slang' : 'classic',
+        smartStyle: raw.smartStyle === 'slang' ? 'slang' : 'classic'
+      };
+    }
+
+    /**
+     * Sanitizes raw sync storage data into a complete, immutable-safe `ExtensionSettings` object.
+     * @param {Record<string, any>} raw
+     * @returns {ExtensionSettings}
+     */
+    function normalizeSettingsRecord(raw = {}) {
+      const collections = normalizeSettingsCollections(raw);
+      const formatting = normalizeFormattingSettings(raw);
+      const minRaw = Number(raw.minimumAmount);
+      const throttleRaw = Number(raw.throttleMs);
+      const refreshRaw = Number.parseInt(String(raw.refreshInterval ?? ''), 10);
+
+      return {
+        schemaVersion: SCHEMA_VERSION,
+        enabled: raw.enabled !== false,
+        targetCurrency:
+          Currencies.normalizeCurrencyCode(raw.targetCurrency) || DEFAULT_SETTINGS.targetCurrency,
+        displayMode: raw.displayMode === 'replace' ? 'replace' : 'append',
+        ...formatting,
         minimumAmount: Number.isFinite(minRaw) && minRaw >= 0 ? minRaw : 0,
         throttleMs:
           Number.isFinite(throttleRaw) && throttleRaw >= 0
@@ -276,12 +292,47 @@
             ? refreshRaw
             : DEFAULT_SETTINGS.refreshInterval,
         assumeDollarIsUSD: raw.assumeDollarIsUSD !== false,
-        ignoredSites,
         theme: ['system', 'light', 'dark'].includes(raw.theme) ? raw.theme : 'system',
         language: raw.language === 'en' ? 'en' : 'ru',
-        customCurrencies,
-        enabledCurrencies
+        ...collections
       };
+    }
+
+    /**
+     * Filters stored rate entries to valid uppercase ISO keys with finite positive values.
+     * @param {unknown} rawRates
+     * @returns {Record<string, number> | null}
+     */
+    function sanitizeStoredRates(rawRates) {
+      if (!rawRates || typeof rawRates !== 'object' || Array.isArray(rawRates)) return null;
+      /** @type {Record<string, number>} */
+      const clean = {};
+      let count = 0;
+      for (const [code, value] of Object.entries(rawRates)) {
+        const normalized = Currencies.normalizeCurrencyCode(code);
+        if (
+          normalized === code &&
+          typeof value === 'number' &&
+          Number.isFinite(value) &&
+          value > 0
+        ) {
+          clean[code] = value;
+          count += 1;
+        }
+      }
+      return count > 0 ? clean : null;
+    }
+
+    /** @param {unknown} err */
+    function isContextInvalidatedError(err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      return msg.includes('Extension context invalidated');
+    }
+
+    /** @param {string} op @param {unknown} err */
+    function warnStorageError(op, err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.warn(`[CurrencyStorage] ${op} failed:`, msg);
     }
 
     /**
@@ -315,7 +366,9 @@
         try {
           const raw = await port.sync.get(null);
           return normalizeSettingsRecord(raw);
-        } catch {
+        } catch (err) {
+          if (isContextInvalidatedError(err)) throw err;
+          warnStorageError('getSettings', err);
           return normalizeSettingsRecord({});
         }
       }
@@ -389,7 +442,8 @@
           }
           const syncFallback = await port.sync.get(['appId']);
           return typeof syncFallback.appId === 'string' ? syncFallback.appId.trim() : '';
-        } catch {
+        } catch (err) {
+          warnStorageError('getAppId', err);
           return '';
         }
       }
@@ -415,18 +469,17 @@
         }
         try {
           const localData = await port.local.get(['rates', 'lastUpdated', 'rateSource']);
-          const hasValidRates =
-            localData.rates &&
-            typeof localData.rates === 'object' &&
-            !Array.isArray(localData.rates);
+          const validRates = sanitizeStoredRates(localData.rates);
           return {
-            rates: hasValidRates
-              ? { ...Currencies.FALLBACK_RATES, ...localData.rates }
+            rates: validRates
+              ? { ...Currencies.FALLBACK_RATES, ...validRates }
               : { ...Currencies.FALLBACK_RATES },
-            lastUpdated: Number(localData.lastUpdated) || 0,
-            source: hasValidRates ? String(localData.rateSource || 'api') : 'default'
+            lastUpdated: validRates ? Number(localData.lastUpdated) || 0 : 0,
+            source: validRates ? String(localData.rateSource || 'api') : 'default'
           };
-        } catch {
+        } catch (err) {
+          if (isContextInvalidatedError(err)) throw err;
+          warnStorageError('getRates', err);
           return {
             rates: { ...Currencies.FALLBACK_RATES },
             lastUpdated: 0,
@@ -471,7 +524,8 @@
             await port.local.remove([TARGET_OPTIONS_TAB_KEY]);
           }
           return tab;
-        } catch {
+        } catch (err) {
+          warnStorageError('consumeTargetOptionsTab', err);
           return null;
         }
       }
@@ -496,7 +550,9 @@
           if (!changes) return;
           const keys = Object.keys(changes);
           if (area === 'sync') {
-            const relevant = keys.filter((k) => ALLOWED_SYNC_KEYS.has(k) && k !== 'schemaVersion');
+            const relevant = keys.filter(
+              (k) => ALLOWED_SYNC_KEYS.has(k) && !NON_CONTENT_SYNC_KEYS.has(k)
+            );
             if (relevant.length > 0) {
               listener({ area, keys: relevant });
             }
