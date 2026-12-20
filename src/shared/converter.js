@@ -545,6 +545,7 @@
        * @param {'inline' | 'sibling' | 'table'} source @param {string} text @param {string} symbol
        */
       function buildMatch(cand, from, source, text, symbol) {
+        if (from === target) return null;
         const amount = parseNumber(cand.numberText, from) * parseMultiplier(cand.multiplier);
         if (!Number.isFinite(amount) || amount <= 0 || amount < settings.minimumAmount) return null;
         if (source === 'table' && failsImplicitGuards(text, cand, amount)) return null;
