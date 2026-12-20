@@ -25,12 +25,17 @@ chrome.runtime.onStartup.addListener(() => {
 });
 
 chrome.alarms.onAlarm.addListener((alarm) => {
-  service.onAlarm(alarm);
+  Promise.resolve(service.onAlarm(alarm)).catch((/** @type {unknown} */ error) =>
+    console.warn('alarm failed', error)
+  );
 });
 
 chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
   const pending = service.handleMessage(request);
   if (!pending) return false;
-  pending.then(sendResponse);
+  pending.then(sendResponse).catch((/** @type {unknown} */ error) => {
+    console.warn('message failed', error);
+    sendResponse({ success: false });
+  });
   return true;
 });
