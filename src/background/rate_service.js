@@ -19,9 +19,10 @@
   const OPEN_EXCHANGE_BASE = 'https://openexchangerates.org/api/latest.json';
   const PUBLIC_API = 'https://open.er-api.com/v6/latest/USD';
   const BACKUP_API = 'https://api.exchangerate-api.com/v4/latest/USD';
+  const RATE_CODE_RE = /^[A-Z]{2,5}$/;
 
   /**
-   * Keep only finite positive numeric rates; require USD and RUB.
+   * Keep only uppercase 2-5 letter currency codes with finite positive numeric rates; require USD and RUB.
    * @param {unknown} payload
    * @returns {Record<string, number> | null}
    */
@@ -31,7 +32,14 @@
     /** @type {Record<string, number>} */
     const clean = {};
     for (const [code, value] of Object.entries(rates)) {
-      if (typeof value === 'number' && Number.isFinite(value) && value > 0) clean[code] = value;
+      if (
+        RATE_CODE_RE.test(code) &&
+        typeof value === 'number' &&
+        Number.isFinite(value) &&
+        value > 0
+      ) {
+        clean[code] = value;
+      }
     }
     return clean.USD && clean.RUB ? clean : null;
   }
@@ -150,5 +158,5 @@
     return Object.freeze({ refresh, setupAlarm, handleMessage, onInstalled, onAlarm });
   }
 
-  return { ALARM_NAME, create, validateRates, normalizeInterval };
+  return Object.freeze({ ALARM_NAME, create, validateRates, normalizeInterval });
 });

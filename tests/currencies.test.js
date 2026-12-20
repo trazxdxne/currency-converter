@@ -69,4 +69,13 @@ describe('CurrencyExt.currencies - Catalog & Metadata', () => {
     assert.equal(Currencies.normalizeCurrencyCode('TOOLONG'), null);
     assert.equal(Currencies.normalizeCurrencyCode(''), null);
   });
+
+  it('freezes PREFIX_SYMBOL_CURRENCIES and module exports across core modules', () => {
+    const Converter = require('../src/shared/converter.js');
+    const DomScanner = require('../src/content/dom_scanner.js');
+    assert.equal(Object.isFrozen(Currencies), true);
+    assert.equal(Object.isFrozen(Currencies.PREFIX_SYMBOL_CURRENCIES), true);
+    assert.equal(Object.isFrozen(Converter), true);
+    assert.equal(Object.isFrozen(DomScanner), true);
+  });
 });

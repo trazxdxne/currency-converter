@@ -182,6 +182,45 @@ describe('CurrencyExt.storage - Defaults & Schema v2 Migration', () => {
     assert.equal(cached.source, 'public_api');
     assert.ok(cached.lastUpdated > 0);
   });
+
+  it('sanitizes corrupted cached rates in getRates() and falls back cleanly when none are valid', async () => {
+    const { port } = createFakeStoragePort(
+      {},
+      {
+        rates: {
+          USD: 0,
+          RUB: -10,
+          EUR: 'bad',
+          usd: 1.5,
+          TOO_LONG: 2,
+          GBP: 0.8
+        },
+        lastUpdated: 12345,
+        rateSource: 'public_api'
+      }
+    );
+    const store = StorageModule.createStorage(port);
+    const partial = await store.getRates();
+    assert.equal(partial.source, 'public_api');
+    assert.equal(partial.rates.GBP, 0.8);
+    assert.equal(partial.rates.USD, 1);
+    assert.equal(partial.rates.RUB, StorageModule.FALLBACK_RATES.RUB);
+    assert.equal(partial.rates.usd, undefined);
+    assert.equal(partial.rates.TOO_LONG, undefined);
+
+    const { port: allInvalidPort } = createFakeStoragePort(
+      {},
+      { rates: { USD: -1, bad: 'x' }, lastUpdated: 999, rateSource: 'api' }
+    );
+    const fallbackOnly = await StorageModule.createStorage(allInvalidPort).getRates();
+    assert.equal(fallbackOnly.source, 'default');
+    assert.equal(fallbackOnly.lastUpdated, 0);
+    assert.equal(fallbackOnly.rates.USD, 1);
+  });
+
+  it('does not expose legacy global CurrencyStorage alias', () => {
+    assert.equal(/** @type {any} */ (globalThis).CurrencyStorage, undefined);
+  });
 });
 
 describe('CurrencyExt.storage - Domain Boundary Matching & Per-Site Toggle', () => {
@@ -232,6 +271,27 @@ describe('CurrencyExt.storage - Domain Boundary Matching & Per-Site Toggle', () 
     unsub();
   });
 
+  it('rethrows Extension context invalidated errors from getSettings and getRates for content-script teardown', async () => {
+    const invalidatedStore = StorageModule.createStorage({
+      sync: {
+        async get() {
+          throw new Error('Extension context invalidated.');
+        },
+        async set() {},
+        async remove() {}
+      },
+      local: {
+        async get() {
+          throw new Error('Extension context invalidated.');
+        },
+        async set() {},
+        async remove() {}
+      }
+    });
+    await assert.rejects(() => invalidatedStore.getSettings(), /Extension context invalidated/);
+    await assert.rejects(() => invalidatedStore.getRates(), /Extension context invalidated/);
+  });
+
   it('matches exact domains and subdomains without substring false positives (x.com vs netflix.com)', () => {
     const ignored = ['x.com', 'bank.ru'];
 
@@ -267,6 +327,7 @@ describe('CurrencyExt.storage - Filtered Change Watcher & Transient Tab Key', ()
 
     await store.setTargetOptionsTab('sites');
     await store.saveAppId('new-key');
+    await store.saveSettings({ theme: 'dark', refreshInterval: 30 });
     assert.equal(events.length, 0);
 
     const consumed = await store.consumeTargetOptionsTab();

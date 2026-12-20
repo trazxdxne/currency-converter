@@ -449,5 +449,5 @@
     return Object.freeze({ start, stop, update, scan, flush, requestRescan, revert });
   }
 
-  return { create };
+  return Object.freeze({ create });
 });
