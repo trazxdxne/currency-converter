@@ -1,151 +1,124 @@
-# 💱 Currency Converter (Chromium MV3)
+# Currency Converter
 
-**Версия:** `3.0.0` · **Манифест:** Chromium Manifest V3 · **Лицензия:** MIT · **Релиз:** [v3.0.0](https://github.com/trazxdxne/currency-converter/releases/tag/v3.0.0)
+Расширение для браузеров на базе Chromium Manifest V3. Находит цены на веб-страницах и переводит их в выбранную валюту, по умолчанию в `RUB`. Собирать проект не нужно, браузер загружает исходники напрямую.
 
-Расширение для браузеров на движке **Chromium** (Manifest V3), которое автоматически находит суммы в иностранных валютах на веб-страницах и конвертирует их в выбранную целевую валюту (по умолчанию **RUB**) по актуальному курсу. Работает напрямую из исходников без сборки.
+Версия `3.0.0`, лицензия MIT. Готовый архив лежит на странице релиза [v3.0.0](https://github.com/trazxdxne/currency-converter/releases/tag/v3.0.0).
 
----
+## Установка
 
-## ✨ Возможности
+Подходит любой Chromium-браузер: Google Chrome, Microsoft Edge, Brave, Vivaldi, Opera, Arc, Яндекс Браузер, Chromium.
 
-- 🚀 **Работает «из коробки»**: не требует обязательных ключей API — каскад открытых источников (`fawazahmed0` jsDelivr CDN → Cloudflare Pages → `open.er-api.com` → `Frankfurter v2`) с поддержкой 200+ валют, резервированием и кешированием.
-- 🔌 **Открытые, платные и собственные API**: встроенные пресеты `CBR Daily`, `FloatRates`, `OpenExchangeRates`, `ExchangeRate-API v6`, `CurrencyFreaks`, `CurrencyAPI.com`, `FXRatesAPI`, `FreeCurrencyAPI.com`, а также **конструктор своего HTTPS JSON API** без `eval` с шаблонами и живой проверкой соединения.
-- 🔒 **Минимальные разрешения и приватность**:
-  - Без `"tabs"` в `permissions` и без `"<all_urls>"` в `host_permissions` (`storage`, `alarms`, `activeTab`).
-  - В `host_permissions` указаны только 4 хоста цепочки по умолчанию; платные пресеты, опциональные шлюзы и пользовательские API используют `optional_host_permissions: ["https://*/*"]` с запросом конкретного origin по клику (`chrome.permissions.request()`) и автоматическим отзывом при смене кастомного источника (`chrome.permissions.remove()`).
-  - Локальные шрифты WOFF2 (`Plus Jakarta Sans`, `JetBrains Mono`) без внешних запросов к Google Fonts CDN.
-  - Все API-ключи хранятся только локально в `chrome.storage.local` (`providerSecrets`, `schemaVersion: 3`) в маскированном поле `password`, никогда не попадают в `chrome.storage.sync`, экспорт настроек и логи.
-- 💾 **Резервная копия настроек**: экспорт и импорт конфигурации в JSON (локальные API-ключи строго исключены) и сброс к значениям по умолчанию со встроенным двухэтапным подтверждением без `window.confirm()`.
-- ⏸️ **Пауза для текущего сайта в 1 клик**: карточка **Текущий сайт** в Popup мгновенно включает или отключает конвертацию на активном домене и синхронизируется со списком исключений.
-- ⚡ **Два режима отображения с адаптивным контрастом**:
-  - **Добавлять рядом**: `$99.99 (8 353 ₽)`
-  - **Заменять оригинал**: `8 353 ₽` (оригинал и курс видны во всплывающей подсказке при наведении).
-- 🧠 **Точное распознавание без ложных срабатываний**:
-  - Множители: `$1.5k`, `2 млн €`, `2.5B USD`, `500 тыс. zł`, `5кк`.
-  - Префиксы, суффиксы, соседние DOM-узлы и заголовки таблиц (`Price (USD)`, `Призовые ($)`).
-  - Нечувствительность к регистру символов (`12 br`, `50 kč`) и корректная обработка нулевых копеек (`500,- €` конвертируется, голое `1 200,-` без валюты игнорируется).
-  - Поддержка армянского драма (`AMD`) с фильтрацией названий оборудования (`AMD Ryzen`, `Radeon`, `EPYC`, `Threadripper`, `Athlon`, `Instinct`).
-- ⚙️ **Гибкая настройка и интерактивная песочница**:
-  - 16 целевых валют, настраиваемый список исходных валют с пресетами (**Основные (4)**, **По умолчанию (15)**, **Все**, **Очистить**), а также пользовательские коды и символы.
-  - Округление (`smart`, до целого, 2 знака, точное), направление (`round`, `ceil`, `floor`), разделители тысяч и дробной части.
-  - Минимальный порог суммы (`minimumAmount`) и задержка сканера динамического DOM (`throttleMs`).
-- 🧮 **Быстрый калькулятор и статус в Popup**:
-  - Поддержка множителей (`$1.5k`), смена направления в 1 клик, пресеты, вставка и копирование результата.
-  - Живая подсказка курса (`1 USD = 83.53 RUB`), кликабельный источник с переходом сразу в настройки API, структурированный баннер ошибок синхронизации (`401/403`, `429`, таймаут, нехватка прав), ссылка атрибуции для `open.er-api.com` и динамическая версия из `manifest.json`.
-- 🎨 **Темы и языки**: светлая, темная и системная темы (`light-dark()`); интерфейс на русском и английском языках; `tabular-nums` для числовых значений.
+1. Скачайте `currency-converter-v3.0.0.zip` из [релизов GitHub](https://github.com/trazxdxne/currency-converter/releases/tag/v3.0.0) и распакуйте его.
+2. Откройте `chrome://extensions`, `edge://extensions` или `brave://extensions`.
+3. Включите режим разработчика.
+4. Нажмите загрузку распакованного расширения и выберите папку, в которой лежит `manifest.json`.
 
----
-
-## 🌐 Источники курсов (`src/shared/providers.js`)
-
-| Режим / Провайдер | ID | Тип | Авторизация | Права хоста | Примечания |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **Автовыбор (по умолчанию)** | `auto` | Каскад открытых API | Нет | Встроенные | `fawazahmed0` → `fawazahmed0_pages` → `open_er_api` → `frankfurter_v2` |
-| fawazahmed0 (jsDelivr CDN) | `fawazahmed0` | Открытый | Нет | Встроенные | 200+ валют, статический CDN без лимитов |
-| fawazahmed0 (Cloudflare Pages) | `fawazahmed0_pages` | Открытый | Нет | Встроенные | Зеркало `fawazahmed0` |
-| ExchangeRate-API (Open) | `open_er_api` | Открытый | Нет | Встроенные | 160+ валют, отображается атрибуция |
-| Frankfurter v2 (Central Banks) | `frankfurter_v2` | Открытый | Нет | Встроенные | 219 валют включая `RUB` (JSON-массив) |
-| CBR Daily JSON (ЦБ РФ) | `cbr_daily` | Открытый | Нет | По запросу | 43 валюты, пересчет базы `RUB` → `USD` |
-| FloatRates | `floatrates` | Открытый | Нет | По запросу | 80+ валют, обновление каждые 12 ч |
-| OpenExchangeRates | `openexchangerates` | API-ключ | Query `app_id` | По запросу | 200+ валют, ежечасные обновления |
-| ExchangeRate-API v6 | `exchangerate_api_v6` | API-ключ | Header `Bearer` | По запросу | 160+ валют, поле `conversion_rates` |
-| CurrencyFreaks | `currencyfreaks` | API-ключ | Query `apikey` | По запросу | 1000+ валют, строковые значения курсов |
-| CurrencyAPI.com | `currencyapi` | API-ключ | Header `apikey` | По запросу | 170+ валют, вложенное `data.{CODE}.value` |
-| FXRatesAPI | `fxratesapi` | API-ключ | Query `api_key` | По запросу | 185+ валют |
-| FreeCurrencyAPI.com | `freecurrencyapi` | API-ключ | Header `apikey` | По запросу | 33 валюты включая `RUB` |
-| **Свой HTTPS JSON API** | `custom` | Пользовательский | Нет / Query / Bearer / Header | По запросу | Конструктор без `eval`, 5 встроенных шаблонов |
-
-При выборе любого платного или пользовательского источника встроенная открытая цепочка остается резервной. Подробное сравнение источников и первичные ссылки: [docs/research-v3-apis.md](docs/research-v3-apis.md). План релиза: [docs/ROADMAP-v3.md](docs/ROADMAP-v3.md).
-
----
-
-## 📦 Установка (Load Unpacked — без сборки)
-
-Расширение работает во всех браузерах на базе Chromium (Google Chrome, Microsoft Edge, Brave, Vivaldi, Opera, Arc, Яндекс Браузер, Chromium).
-
-### Вариант 1: Готовый архив из GitHub Releases
-
-1. Скачайте `currency-converter-v3.0.0.zip` на странице [релизов](https://github.com/trazxdxne/currency-converter/releases/tag/v3.0.0).
-2. Распакуйте архив в удобную папку.
-3. Откройте страницу расширений (`chrome://extensions`, `edge://extensions` или `brave://extensions`).
-4. Включите **Режим разработчика** (**Developer mode**).
-5. Нажмите **Загрузить распакованное расширение** (**Load unpacked**) и выберите папку с `manifest.json`.
-
-### Вариант 2: Клонирование репозитория
+Для разработки вместо архива можно клонировать репозиторий:
 
 ```bash
 git clone https://github.com/trazxdxne/currency-converter.git
 ```
 
-Далее выполните шаги 3–5 выше, указав корневую папку репозитория.
+## Как работает конвертация
 
----
+Конвертер умеет дописывать сумму рядом с исходной ценой, например `$99.99 (8 353 ₽)`, или заменять ее на `8 353 ₽`. В режиме замены исходная цена и курс остаются в подсказке при наведении.
 
-## 🏗️ Архитектура проекта (v3.0.0)
+- Понимает множители `$1.5k`, `2 млн €`, `2.5B USD`, `500 тыс. zł` и `5кк`.
+- Читает валюту из префиксов, суффиксов, соседних DOM-узлов и заголовков таблиц вроде `Price (USD)` или `Призовые ($)`.
+- Не зависит от регистра обозначений вроде `12 br` и `50 kč`.
+- Считает `,-` и `.--` нулевыми копейками: `500,- €` конвертируется, а голое `1 200,-` без валюты пропускается.
+- Поддерживает `AMD`, но отсекает названия железа `Ryzen`, `Radeon`, `EPYC`, `Threadripper`, `Athlon` и `Instinct`.
+- На карточке текущего сайта в popup ставится пауза на конкретный домен. Переключатель синхронизируется со списком исключений `ignoredSites`.
+- Встроенный калькулятор в popup принимает те же множители, меняет направление перевода, показывает базовый курс пары, выводит код ошибки при сбое обновления и читает версию из `manifest.json`. Клик по названию источника открывает вкладку API в настройках.
 
-Кодовая база построена на изолированных глубоких модулях (`globalThis.CurrencyExt` в браузере/воркере и CommonJS `module.exports` в тестах):
+## Настройки и разрешения
+
+В настройках доступны 16 целевых валют, фильтр исходных валют с пресетами и ручным вводом кодов, пользовательские символы, четыре режима округления (`smart`, целое, два знака, точное), направление округления, разделители, порог минимальной суммы `minimumAmount`, задержка сканера `throttleMs`, три темы на CSS `light-dark()` и два языка интерфейса: русский и английский. Изменения сразу видны в блоке живого предпросмотра.
+
+Конфигурация экспортируется и импортируется в JSON. Локальные API-ключи в экспорт не попадают. Сброс настроек защищен встроенным подтверждением на самой странице.
+
+В `manifest.json` указаны только `storage`, `alarms` и `activeTab`. Права `"tabs"` и шаблон `"<all_urls>"` в `host_permissions` не используются. Для стандартной цепочки курсов разрешены четыре хоста: `cdn.jsdelivr.net`, `latest.currency-api.pages.dev`, `open.er-api.com` и `api.frankfurter.dev`. Шрифты `Plus Jakarta Sans` и `JetBrains Mono` лежат локально в `src/assets/fonts/`.
+
+Остальные провайдеры и собственные адреса запрашиваются через `optional_host_permissions: ["https://*/*"]` только по клику на проверку или сохранение конкретного origin. При переключении с кастомного API старый origin отзывается через `chrome.permissions.remove()`. Секреты лежат отдельно в `chrome.storage.local` внутри карты `providerSecrets` со схемой версии 3, вводятся через поле `password` и не пишутся в `chrome.storage.sync` или логи.
+
+## Источники курсов
+
+Реестр источников и парсер находятся в [src/shared/providers.js](src/shared/providers.js). По умолчанию работает режим `auto`: он по очереди опрашивает открытые шлюзы `fawazahmed0`, `fawazahmed0_pages`, `open_er_api` и `frankfurter_v2`. Если выбран платный или свой API, эта же цепочка остается резервной.
+
+| ID | Провайдер | Тип | Авторизация | Хост-разрешение |
+| --- | --- | --- | --- | --- |
+| `fawazahmed0` | fawazahmed0 via jsDelivr | открытый | нет | встроенное |
+| `fawazahmed0_pages` | fawazahmed0 via Cloudflare Pages | открытый | нет | встроенное |
+| `open_er_api` | ExchangeRate-API Open | открытый | нет | встроенное |
+| `frankfurter_v2` | Frankfurter v2 | открытый | нет | встроенное |
+| `cbr_daily` | CBR Daily JSON | открытый | нет | по запросу |
+| `floatrates` | FloatRates | открытый | нет | по запросу |
+| `openexchangerates` | OpenExchangeRates | API-ключ | query `app_id` | по запросу |
+| `exchangerate_api_v6` | ExchangeRate-API v6 | API-ключ | header `Bearer` | по запросу |
+| `currencyfreaks` | CurrencyFreaks | API-ключ | query `apikey` | по запросу |
+| `currencyapi` | CurrencyAPI.com | API-ключ | header `apikey` | по запросу |
+| `fxratesapi` | FXRatesAPI | API-ключ | query `api_key` | по запросу |
+| `freecurrencyapi` | FreeCurrencyAPI.com | API-ключ | header `apikey` | по запросу |
+| `custom` | Свой HTTPS JSON API | пользовательский | нет, query, Bearer или header | по запросу |
+
+Свой API настраивается без `eval` и `new Function`, что совместимо с CSP в Manifest V3. Парсер поддерживает пути с точками и скобками, объекты и массивы, вложенные поля значений, делители номинала, снятие префиксов ключей, строковые числа, обратные курсы и пересчет базы в `USD`. На вкладке настроек есть пять готовых шаблонов. Когда активен `open_er_api`, в интерфейсе отображается обязательная ссылка атрибуции на ExchangeRate-API.
+
+Сравнение API с ссылками на официальную документацию лежит в [docs/research-v3-apis.md](docs/research-v3-apis.md). Архитектурный план версии 3.0.0 записан в [docs/ROADMAP-v3.md](docs/ROADMAP-v3.md).
+
+## Структура
 
 ```text
-currency-converter/
-├── manifest.json                 # Манифест Chromium Manifest V3 (version 3.0.0)
-├── package.json                  # Dev-инструменты и скрипты верификации
-├── tsconfig.json                 # Строгая проверка типов JSDoc (checkJs + strict)
-├── biome.json                    # Линтер и форматтер JS / CSS / JSON
-├── playwright.config.js          # Конфигурация E2E-тестов распакованного MV3
-├── CHANGELOG.md                  # История изменений (2.4.0 – 3.0.0)
-├── icons/                        # Иконки расширения (16, 48, 128 px)
-├── docs/
-│   ├── research-v3-apis.md       # Исследование открытых, платных и BYO API
-│   └── ROADMAP-v3.md             # Архитектура и план релиза v3.0.0
-├── src/
-│   ├── assets/fonts/             # Локальные WOFF2-подмножества шрифтов
-│   ├── shared/
-│   │   ├── currencies.js         # Единый каталог валют, символов и RU/EN названий
-│   │   ├── providers.js          # Каталог провайдеров, сборка запросов и JSON-экстрактор без eval
-│   │   ├── converter.js          # Компилируемое ядро парсинга, конвертации и форматирования
-│   │   ├── storage.js            # Адаптер хранилища, schemaVersion 3 и локальные секреты
-│   │   ├── i18n.js               # Словари RU/EN, безопасный DOM-биндинг, темы и коды ошибок
-│   │   └── ui.css                # Общие дизайн-токены light-dark(), статусы и компоненты
-│   ├── background/
-│   │   ├── rate_service.js       # Каскад провайдеров, проверка прав, testProvider и алармы
-│   │   └── service_worker.js     # Тонкая MV3-обвязка событий Chrome
-│   ├── content/
-│   │   ├── dom_scanner.js        # Обратимый DOM-сканер и коалесцированный MutationObserver
-│   │   ├── content.js            # Жизненный цикл контент-скрипта и синхронизация настроек
-│   │   └── content.css           # Стили бейджей цен с адаптивным контрастом
-│   ├── popup/
-│   │   ├── popup.html            # Разметка Popup (сайт, калькулятор, ошибки, атрибуция)
-│   │   ├── popup.css             # Стили Popup
-│   │   └── popup.js              # Контроллер Popup
-│   └── options/
-│       ├── options.html          # Настройки (3 вкладки, конструктор API, бэкап, Live Sandbox)
-│       ├── options.css           # Стили страницы настроек
-│       └── options.js            # Контроллер настроек, прав хоста и автосохранения
-└── tests/
-    ├── *.test.js                 # Юнит- и DOM-тесты (node:test + linkedom)
-    └── e2e/extension.spec.js     # E2E-тест распакованного расширения в Chromium (Playwright)
+manifest.json                 манифест Chromium MV3
+package.json                  скрипты проверок и dev-зависимости
+tsconfig.json                 проверка JSDoc-типов с checkJs и strict
+biome.json                    конфигурация линтера и форматтера
+playwright.config.js          настройки E2E в Chromium
+CHANGELOG.md                  история релизов 2.4.0-3.0.0
+icons/                        иконки 16, 48 и 128 px
+docs/
+  research-v3-apis.md         разбор открытых, платных и BYO API
+  ROADMAP-v3.md               архитектура и этапы 3.0.0
+src/
+  assets/fonts/               локальные шрифты WOFF2
+  shared/
+    currencies.js             каталог валют, символы и названия RU/EN
+    providers.js              провайдеры, запросы и JSON-экстрактор
+    converter.js              парсинг, множители, пересчет и округление
+    storage.js                схема хранения v3, миграции и домены
+    i18n.js                   словари RU/EN, темы и коды ошибок
+    ui.css                    токены light-dark(), бейджи и контролы
+  background/
+    rate_service.js           опрос провайдеров, проверка прав и алармы
+    service_worker.js         подключение событий Chrome к rate_service
+  content/
+    dom_scanner.js            обратимое сканирование DOM и MutationObserver
+    content.js                инициализация и реакция на изменения настроек
+    content.css               стили встроенных цен
+  popup/
+    popup.html, .css, .js     пауза сайта, калькулятор и статус курсов
+  options/
+    options.html, .css, .js   вкладки настроек, конструктор API и бэкап
+tests/
+  *.test.js                   юнит- и DOM-тесты на node:test и linkedom
+  e2e/extension.spec.js       проверка распакованного расширения в Playwright
 ```
 
----
+## Проверки
 
-## 🧪 Разработка и проверка качества
-
-Для запуска проверок установите dev-зависимости (`npm install`):
+Установите dev-зависимости через `npm install`, затем запускайте нужный скрипт:
 
 ```bash
-npm test               # Модульные и DOM-тесты (node:test + linkedom)
-npm run test:coverage  # Тесты с порогами покрытия (>=85% lines/functions, >=80% branches)
-npm run typecheck      # Статическая проверка типов (tsc --noEmit, checkJs + strict)
-npm run lint           # Проверка кода и CSS через Biome
-npm run lint:fix       # Автоформатирование и безопасные фиксы Biome
-npm run test:e2e       # Playwright E2E-тест распакованного MV3-расширения
-npm run verify         # Полный конвейер: typecheck && lint && test:coverage && test:e2e
+npm test               # юнит- и DOM-тесты
+npm run test:coverage  # пороги 85% lines/functions, 80% branches
+npm run typecheck      # tsc --noEmit
+npm run lint           # biome check src tests manifest.json package.json
+npm run lint:fix       # автоформатирование Biome
+npm run test:e2e       # Playwright MV3 E2E
+npm run verify         # typecheck, lint, test:coverage и test:e2e
 ```
 
-Текущий результат на `v3.0.0`: `tsc --noEmit` без ошибок, `biome check` без замечаний, **87/87** юнит- и DOM-тестов (**97.82%** lines, **80.07%** branches, **96.87%** functions), **1/1** Playwright MV3 E2E.
+Последний прогон на `3.0.0`: `tsc --noEmit` без ошибок, `biome check` без замечаний по 27 файлам, 87 из 87 тестов пройдены с покрытием 97.82% lines, 80.07% branches и 96.87% functions, Playwright E2E пройден.
 
----
+## Лицензия
 
-## 📄 Лицензия
-
-MIT License.
+MIT.
