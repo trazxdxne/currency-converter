@@ -1,558 +1,655 @@
+// @ts-check
 /**
- * CurrencyConverterEngine - Deep module for currency parsing, calculation, and formatting.
- * Designed with a minimal interface and deep implementation.
+ * CurrencyExt.converter - compile-once, immutable conversion engine.
+ *
+ * Interface: compile({ settings, rates }) -> engine with
+ *   scanText / evaluate / resolveToken / resolveHeader / formatAmount /
+ *   formatRateTooltip / withPatch.
+ * Regex compilation, number parsing, multipliers, guards and rounding stay
+ * behind that seam.
  */
-(function(root, factory) {
+(function (root, factory) {
+  const ns = /** @type {Record<string, any>} */ (root.CurrencyExt || (root.CurrencyExt = {}));
+  const currencies =
+    typeof module === 'object' && module.exports ? require('./currencies.js') : ns.currencies;
+  const api = factory(currencies);
   if (typeof module === 'object' && module.exports) {
-    module.exports = factory();
-  } else {
-    root.CurrencyEngine = factory();
+    module.exports = api;
   }
-})(typeof globalThis !== 'undefined' ? globalThis : this, function() {
-  'use strict';
+  ns.converter = api;
+})(
+  /** @type {any} */ (typeof globalThis !== 'undefined' ? globalThis : this),
+  function (/** @type {any} */ Currencies) {
+    'use strict';
 
-  // Base currency mappings
-  const DEFAULT_SYMBOL_MAP = {
-    "$": "USD",
-    "US$": "USD",
-    "USD": "USD",
-    "€": "EUR",
-    "EUR": "EUR",
-    "£": "GBP",
-    "GBP": "GBP",
-    "¥": "JPY",
-    "JPY": "JPY",
-    "₽": "RUB",
-    "RUB": "RUB",
-    "руб": "RUB",
-    "руб.": "RUB",
-    "рубли": "RUB",
-    "рублей": "RUB",
-    "рубля": "RUB",
-    "Kč": "CZK",
-    "kc": "CZK",
-    "CZK": "CZK",
-    ",-": "CZK",
-    "zł": "PLN",
-    "zl": "PLN",
-    "PLN": "PLN",
-    "₴": "UAH",
-    "грн": "UAH",
-    "гривен": "UAH",
-    "гривны": "UAH",
-    "гривна": "UAH",
-    "UAH": "UAH",
-    "₸": "KZT",
-    "тг": "KZT",
-    "тенге": "KZT",
-    "KZT": "KZT",
-    "Br": "BYN",
-    "BYN": "BYN",
-    "₾": "GEL",
-    "GEL": "GEL",
-    "₺": "TRY",
-    "TL": "TRY",
-    "TRY": "TRY",
-    "C$": "CAD",
-    "CAD": "CAD",
-    "A$": "AUD",
-    "AUD": "AUD",
-    "CHF": "CHF",
-    "CNY": "CNY",
-    "RMB": "CNY",
-    "SEK": "SEK",
-    "NOK": "NOK",
-    "DKK": "DKK",
-    "ILS": "ILS",
-    "INR": "INR",
-    "KRW": "KRW",
-    "NZD": "NZD",
-    "SGD": "SGD",
-    "THB": "THB",
-    "ZAR": "ZAR",
-    "BRL": "BRL",
-    "HKD": "HKD",
-    "IDR": "IDR",
-    "MYR": "MYR",
-    "PHP": "PHP",
-    "AED": "AED",
-    "SAR": "SAR",
-    "AMD": "AMD",
-    "AZN": "AZN",
-    "UZS": "UZS",
-    "KGS": "KGS",
-    "TJS": "TJS"
-  };
+    const LETTER = '[a-zA-Z\\u0400-\\u04FF\\u00C0-\\u024F]';
+    const SP = '[ \\u00A0\\u202F\\t]';
+    const DASHES = '-\\u2013\\u2014';
+    const NUMBER_PATTERN =
+      '(?:\\d+(?:[.,]\\d+|[ \\u00A0\\u202F]\\d{3}(?!\\d))*(?:[,.][' + DASHES + ']+)?|[.,]\\d+)';
 
-  const CURRENCY_SYMBOLS = {
-    "USD": "$",
-    "EUR": "€",
-    "GBP": "£",
-    "RUB": "₽",
-    "CZK": "Kč",
-    "PLN": "zł",
-    "UAH": "грн",
-    "KZT": "₸",
-    "BYN": "Br",
-    "GEL": "₾",
-    "TRY": "₺",
-    "CAD": "C$",
-    "AUD": "A$",
-    "CHF": "CHF",
-    "CNY": "¥",
-    "JPY": "¥"
-  };
+    /** @type {Record<string, number>} */
+    const MULTIPLIERS = Object.freeze({
+      кккк: 1e12,
+      ккк: 1e9,
+      кк: 1e6,
+      к: 1e3,
+      'тыс.': 1e3,
+      тыс: 1e3,
+      тысяча: 1e3,
+      тысячи: 1e3,
+      тысячу: 1e3,
+      тысяч: 1e3,
+      тысячей: 1e3,
+      тысячам: 1e3,
+      тысячами: 1e3,
+      тысячах: 1e3,
+      'млн.': 1e6,
+      млн: 1e6,
+      миллион: 1e6,
+      миллиона: 1e6,
+      миллионов: 1e6,
+      миллионы: 1e6,
+      миллиону: 1e6,
+      миллионом: 1e6,
+      миллионе: 1e6,
+      миллионам: 1e6,
+      миллионами: 1e6,
+      миллионах: 1e6,
+      'млрд.': 1e9,
+      млрд: 1e9,
+      миллиард: 1e9,
+      миллиарда: 1e9,
+      миллиардов: 1e9,
+      миллиарды: 1e9,
+      миллиарду: 1e9,
+      миллиардом: 1e9,
+      миллиарде: 1e9,
+      миллиардам: 1e9,
+      миллиардами: 1e9,
+      миллиардах: 1e9,
+      'трлн.': 1e12,
+      трлн: 1e12,
+      триллион: 1e12,
+      триллиона: 1e12,
+      триллионов: 1e12,
+      триллионы: 1e12,
+      триллиону: 1e12,
+      триллионом: 1e12,
+      триллионе: 1e12,
+      триллионам: 1e12,
+      триллионами: 1e12,
+      триллионах: 1e12,
+      thousand: 1e3,
+      thousands: 1e3,
+      k: 1e3,
+      million: 1e6,
+      millions: 1e6,
+      mln: 1e6,
+      m: 1e6,
+      billion: 1e9,
+      billions: 1e9,
+      bn: 1e9,
+      b: 1e9,
+      trillion: 1e12,
+      trillions: 1e12,
+      t: 1e12
+    });
 
-  const PREFIX_SYMBOL_CURRENCIES = new Set(["USD", "GBP", "CAD", "AUD"]);
-
-  const MULTIPLIERS = {
-    // Russian slang
-    "кккк": 1e12, "ккк": 1e9, "кк": 1e6, "к": 1e3,
-    // Russian abbreviations and inflections
-    "тыс.": 1e3, "тыс": 1e3,
-    "тысячами": 1e3, "тысячах": 1e3, "тысячей": 1e3, "тысячам": 1e3,
-    "тысяча": 1e3, "тысячи": 1e3, "тысячу": 1e3, "тысяч": 1e3,
-    "млн.": 1e6, "млн": 1e6,
-    "миллионами": 1e6, "миллионах": 1e6, "миллионам": 1e6, "миллионом": 1e6, "миллиону": 1e6, "миллионе": 1e6,
-    "миллиона": 1e6, "миллионов": 1e6, "миллионы": 1e6, "миллион": 1e6,
-    "млрд.": 1e9, "млрд": 1e9,
-    "миллиардами": 1e9, "миллиардах": 1e9, "миллиардам": 1e9, "миллиардом": 1e9, "миллиарду": 1e9, "миллиарде": 1e9,
-    "миллиарда": 1e9, "миллиардов": 1e9, "миллиарды": 1e9, "миллиард": 1e9,
-    "трлн.": 1e12, "трлн": 1e12,
-    "триллионами": 1e12, "триллионах": 1e12, "триллионам": 1e12, "триллионом": 1e12, "триллиону": 1e12, "триллионе": 1e12,
-    "триллиона": 1e12, "триллионов": 1e12, "триллионы": 1e12, "триллион": 1e12,
-    // English abbreviations and words
-    "thousands": 1e3, "thousand": 1e3, "k": 1e3, "K": 1e3,
-    "millions": 1e6, "million": 1e6, "mln": 1e6, "m": 1e6, "M": 1e6,
-    "billions": 1e9, "billion": 1e9, "bn": 1e9, "b": 1e9, "B": 1e9,
-    "trillions": 1e12, "trillion": 1e12, "t": 1e12, "T": 1e12
-  };
-
-  function escapeRegex(str) {
-    return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  }
-
-  const LETTER_CLASS = '[a-zA-Zа-яА-ЯёЁ\\u00C0-\u024F]';
-
-  function formatSymbolPattern(sym) {
-    const escaped = escapeRegex(sym);
-    const startsLetter = new RegExp('^' + LETTER_CLASS).test(sym);
-    const endsLetter = new RegExp(LETTER_CLASS + '$').test(sym);
-    const prefix = startsLetter ? `(?<!${LETTER_CLASS})` : '';
-    const suffix = endsLetter ? `(?!${LETTER_CLASS})` : '';
-    return `${prefix}${escaped}${suffix}`;
-  }
-
-  const MULTIPLIER_REGEX_STR = Object.keys(MULTIPLIERS)
-    .sort((a, b) => b.length - a.length)
-    .map(escapeRegex)
-    .join('|');
-
-  const STOP_WORDS_REGEX = /(?:Season|Сезон|Episode|Эпизод|Chapter|Глава|Page|Стр|Year|Год|Place|Место|Rank|Ранг|Pos|Поз|No\.?|№|#|Level|Part|Vol|Step|Шаг|v|ver|version)\s*$/i;
-
-  const HEADER_KEYWORDS = {
-    "USD": ["($)", "(ДОЛЛ)", "USD", "DOLLAR", "DOLLARS", "ПРИЗОВЫЕ", "PRIZEPOOL", "PRIZE", "ПРИЗ", "PRICE ($)", "PRICE (USD)"],
-    "EUR": ["EUR", "EURO", "EUROS", "ЕВРО", "PRICE (€)", "PRICE (EUR)"],
-    "GBP": ["GBP", "POUND", "POUNDS", "ФУНТ", "ФУНТЫ", "PRICE (£)", "PRICE (GBP)"],
-    "CZK": ["CZK", "KC", "KČ", "KORUN", "CZECH KORUNA"],
-    "PLN": ["PLN", "ZŁ", "ZLOTY"],
-    "UAH": ["UAH", "ГРН", "ГРИВЕН", "ГРИВНА"],
-    "KZT": ["KZT", "ТЕНГЕ", "ТГ"],
-    "RUB": ["RUB", "РУБ", "РУБЛЕЙ", "РУБЛИ"]
-  };
-
-  const CONFLICTING_CODES = new Set(["AMD", "XDR", "TRY_AGAIN", "SET", "GET", "FOR", "AND"]);
-
-  /**
-   * Builds symbol map merging defaults with user custom currencies and filtering by enabled currencies.
-   */
-  function buildSymbolMap(customCurrencies = [], enabledCurrencies = null) {
-    let baseMap = DEFAULT_SYMBOL_MAP;
-    if (Array.isArray(enabledCurrencies) && enabledCurrencies.length > 0) {
-      const enabledSet = new Set(enabledCurrencies.map(c => typeof c === 'string' ? c.toUpperCase() : ''));
-      baseMap = {};
-      for (const [sym, code] of Object.entries(DEFAULT_SYMBOL_MAP)) {
-        if (enabledSet.has(code.toUpperCase())) {
-          baseMap[sym] = code;
-        }
-      }
+    /** @param {string} str */
+    function escapeRegex(str) {
+      return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     }
 
-    const map = { ...baseMap };
-    if (Array.isArray(customCurrencies)) {
-      for (const item of customCurrencies) {
-        if (item && item.code && item.symbol) {
-          const codeUpper = item.code.toUpperCase();
-          if (!enabledCurrencies || enabledCurrencies.length === 0 || enabledCurrencies.map(c => c.toUpperCase()).includes(codeUpper)) {
-            map[item.symbol] = codeUpper;
-            map[codeUpper] = codeUpper;
-          }
-        }
-      }
-    }
-    return map;
-  }
-
-  /**
-   * Compiles regular expressions for content script matching with strict boundary safety.
-   */
-  function buildMatchRegexes(symbolMap = DEFAULT_SYMBOL_MAP) {
-    const sortedSymbols = Object.keys(symbolMap).sort((a, b) => b.length - a.length);
-    const currencyCharsPattern = "(?:" + sortedSymbols.map(formatSymbolPattern).join('|') + ")";
-    const allCodes = Array.from(new Set(Object.values(symbolMap))).join('|');
-
-    const isOnlyCurrencyRegex = new RegExp(`^\\s*(${sortedSymbols.map(escapeRegex).join('|')}|${allCodes})\\s*$`, 'i');
-    const currencyCodePattern = `(?<!${LETTER_CLASS})(?:${allCodes})(?!${LETTER_CLASS})`;
-    const currencySuffixes = `(?:${currencyCodePattern}|${currencyCharsPattern})`;
-
-    // Strict number pattern that doesn't swallow leading/trailing whitespace or sentence-ending dots:
-    // Matches digits, followed by valid thousands/decimal separators (comma, dot, nbsp, space) followed by digits,
-    // and optional dash notation (,- or .--).
-    const numberPattern = `(?:\\d+(?:(?:[.,\\u00A0\\u202F]|\\s(?!\\s))\\d+)*(?:[,.][-–—]+|[-–—]+)?|[.,]\\d+)`;
-
-    // Main scanning regex: prefix + number + multiplier + suffix
-    // Notice: prefix must ONLY match valid currency codes or symbols, NEVER arbitrary 3-letter words like "for", "and", "the"!
-    const regexStr = `((?:${currencyCodePattern}|${currencyCharsPattern})\\s*)?(${numberPattern})(\\s*(?:${MULTIPLIER_REGEX_STR})(?!${LETTER_CLASS}))?(\\s*${currencySuffixes})?`;
-
-    return {
-      isOnlyCurrencyRegex,
-      mainRegex: new RegExp(regexStr, 'gi'),
-      currencyCharsPattern,
-      allCodes
-    };
-  }
-
-  /**
-   * Detects currency code from prefix or suffix tokens safely without false positives
-   */
-  function detectCurrency(prefix = '', suffix = '', symbolMap = DEFAULT_SYMBOL_MAP, assumeDollarIsUSD = true) {
-    const p = (prefix || '').trim();
-    const s = (suffix || '').trim();
-
-    if (p.includes(",-") || s.includes(",-") || p.includes(". -") || s.includes(". -")) {
-      return "CZK";
+    /** @param {string} str */
+    function stripToLetters(str) {
+      return str.replace(/[^a-zA-Z\u0400-\u04FF]/g, '').toLowerCase();
     }
 
-    const cleanToken = (str) => str
-      .replace(/[\d\s.,\u00A0\u202F]/g, "")
-      .replace(/^[\(\[\{"'«]+|[\)\]\}"'»:]+$/g, "")
-      .trim();
+    /** @type {Map<string, number>} */
+    const MULTIPLIER_LOOKUP = new Map(
+      Object.entries(MULTIPLIERS).map(([key, factor]) => [stripToLetters(key), factor])
+    );
 
-    const tokens = [cleanToken(p), cleanToken(s)].filter(Boolean);
-
-    for (const t of tokens) {
-      const upper = t.toUpperCase();
-      if (CONFLICTING_CODES.has(upper)) continue;
-      if (t === "$" && !assumeDollarIsUSD) continue;
-
-      if (symbolMap[t]) {
-        if (symbolMap[t] === "USD" && t === "$" && !assumeDollarIsUSD) continue;
-        return symbolMap[t];
-      }
-
-      if (symbolMap[upper]) {
-        if (symbolMap[upper] === "USD" && upper === "$" && !assumeDollarIsUSD) continue;
-        return symbolMap[upper];
-      }
-    }
-
-    return null;
-  }
-
-  /**
-   * Parse various localized number representations into a float.
-   */
-  function parseNumber(rawStr, currencyCode = null) {
-    if (!rawStr || typeof rawStr !== 'string') return NaN;
-
-    let clean = rawStr.replace(/[\u00A0\u202F\u2009]/g, ' ').trim();
-
-    // Remove trailing dash notation like ",-" or ".--" or ",--"
-    clean = clean.replace(/[,.][\s-–—]*$/, '').trim();
-
-    // Remove leading/trailing non-numeric punctuation except dot/comma
-    clean = clean.replace(/^[^\d.,]+/, '').replace(/[^\d.,]+$/, '');
-
-    if (!clean || !/\d/.test(clean)) return NaN;
-
-    // Both comma and dot present: e.g. 1,234.56 or 1.234,56
-    if (clean.includes(',') && clean.includes('.')) {
-      const lastComma = clean.lastIndexOf(',');
-      const lastDot = clean.lastIndexOf('.');
-      if (lastDot > lastComma) {
-        // e.g. 1,234,567.89 -> remove commas, keep dot
-        clean = clean.replace(/,/g, '').replace(/\s+/g, '');
-      } else {
-        // e.g. 1.234.567,89 -> remove dots, comma to dot
-        clean = clean.replace(/\./g, '').replace(/,/g, '.').replace(/\s+/g, '');
-      }
-    } else if (clean.includes(',')) {
-      // Only comma present
-      const parts = clean.split(',');
-      if (parts.length > 2) {
-        // Multiple commas: e.g. 1,000,000 -> thousands separators
-        clean = parts.join('').replace(/\s+/g, '');
-      } else if (parts.length === 2) {
-        const [intPart, decPart] = parts;
-        const cleanInt = intPart.replace(/\s+/g, '');
-        if (decPart.length === 3 && cleanInt.length >= 1 && cleanInt.length <= 3 && !clean.includes(' ')) {
-          clean = cleanInt + decPart;
-        } else {
-          clean = cleanInt + '.' + decPart;
-        }
-      }
-    } else if (clean.includes('.')) {
-      // Only dot present
-      const parts = clean.split('.');
-      if (parts.length > 2) {
-        // Multiple dots: e.g. 1.000.000 -> thousands separators
-        clean = parts.join('').replace(/\s+/g, '');
-      } else if (parts.length === 2) {
-        const [intPart, decPart] = parts;
-        const cleanInt = intPart.replace(/\s+/g, '');
-        const isEuropeanCurrency = currencyCode && ["EUR", "CZK", "PLN", "RUB", "KZT", "BYN", "UAH"].includes(currencyCode.toUpperCase());
-        if (decPart.length === 3 && cleanInt.length >= 1 && cleanInt.length <= 3 && !clean.includes(' ') && isEuropeanCurrency) {
-          clean = cleanInt + decPart;
-        } else {
-          clean = cleanInt + '.' + decPart;
-        }
-      }
-    } else {
-      // No dot or comma, only spaces e.g. 1 000 000
-      clean = clean.replace(/\s+/g, '');
-    }
-
-    const val = parseFloat(clean);
-    return isFinite(val) ? val : NaN;
-  }
-
-  /**
-   * Parse multiplier string to numeric factor
-   */
-  function parseMultiplier(multiplierStr) {
-    if (!multiplierStr) return 1;
-    const clean = multiplierStr.replace(/[^a-zA-Zа-яА-ЯёЁ]/g, "").toLowerCase();
-    if (!clean) return 1;
-    if (MULTIPLIERS[clean]) return MULTIPLIERS[clean];
-    const factorKey = Object.keys(MULTIPLIERS)
+    const MULTIPLIER_PATTERN = Object.keys(MULTIPLIERS)
       .sort((a, b) => b.length - a.length)
-      .find(k => {
-        const cleanK = k.replace(/[^a-zA-Zа-яА-ЯёЁ]/g, "").toLowerCase();
-        return clean === cleanK || clean.startsWith(cleanK);
-      });
-    return factorKey ? MULTIPLIERS[factorKey] : 1;
-  }
+      .map(escapeRegex)
+      .join('|');
 
-  /**
-   * Converts amount from source currency to target currency (defaults to RUB)
-   */
-  function convert(amount, fromCode, toCode = "RUB", rates = null) {
-    if (typeof amount !== 'number' || isNaN(amount)) return NaN;
-    if (fromCode === toCode) return amount;
-    if (!rates) return NaN;
+    const STOP_WORDS =
+      /(?:Season|Сезон|Episode|Эпизод|Chapter|Глава|Page|Стр|Year|Год|Place|Место|Rank|Ранг|Pos|Поз|No\.?|№|#|Level|Part|Vol|Step|Шаг|v|ver|version)\s*$/i;
+    const HARDWARE_AFTER_AMD =
+      /^\s*(?:Ryzen|Radeon|EPYC|Threadripper|Athlon|Instinct)(?![a-zA-Z])/i;
 
-    const fromRate = rates[fromCode];
-    const toRate = rates[toCode];
+    /** @type {Record<string, any>} */
+    const DEFAULT_SETTINGS = Object.freeze({
+      targetCurrency: 'RUB',
+      rounding: '0',
+      roundingDirection: 'round',
+      smartThreshold: 100000,
+      smartStyle: 'classic',
+      language: 'ru',
+      displayMode: 'append',
+      assumeDollarIsUSD: true,
+      minimumAmount: 0,
+      enabledCurrencies: null,
+      customCurrencies: []
+    });
 
-    if (!fromRate || !toRate) return NaN;
+    /** @param {unknown} value @param {number} fallback */
+    function toFiniteNumber(value, fallback) {
+      const n = typeof value === 'number' ? value : parseFloat(String(value));
+      return Number.isFinite(n) ? n : fallback;
+    }
 
-    return (amount / fromRate) * toRate;
-  }
-
-  /**
-   * Universal currency formatting supporting any target currency,
-   * customizable thousands & decimal separators, smart mode thresholds, and slang styles.
-   */
-  function formatCurrency(val, targetCurrency = "RUB", options = {}) {
-    if (typeof val !== 'number' || isNaN(val)) return "";
-
-    const r = options.rounding || '0';
-    const dir = options.roundingDirection || 'up';
-    const lang = options.language || 'ru';
-
-    // Support new separated settings with fallback to legacy options.separator
-    let tSep = options.thousandSeparator;
-    let dSep = options.decimalSeparator;
-
-    if (tSep === undefined) {
-      if (options.separator === ".") {
-        tSep = ".";
-        dSep = dSep || ",";
-      } else if (options.separator === ",") {
-        tSep = ",";
-        dSep = dSep || ".";
-      } else if (options.separator === " ") {
-        tSep = " ";
-        dSep = dSep || ",";
-      } else {
-        tSep = lang === 'en' ? "," : " ";
-        dSep = dSep || (lang === 'en' ? "." : ",");
+    /** @param {Record<string, any> | null | undefined} raw */
+    function normalizeSettings(raw) {
+      /** @type {Record<string, any>} */
+      const merged = { ...DEFAULT_SETTINGS };
+      for (const [key, value] of Object.entries(raw || {})) {
+        if (value !== undefined && value !== null) merged[key] = value;
+        else if (key === 'enabledCurrencies') merged.enabledCurrencies = null;
       }
-    }
-    if (dSep === undefined) {
-      dSep = tSep === "." ? "," : (tSep === "," ? "." : (lang === 'en' ? "." : ","));
+      const target = Currencies.normalizeCurrencyCode(String(merged.targetCurrency));
+      merged.targetCurrency = target || 'RUB';
+      merged.minimumAmount = Math.max(0, toFiniteNumber(merged.minimumAmount, 0));
+      merged.smartThreshold = toFiniteNumber(merged.smartThreshold, 100000);
+      if (!Array.isArray(merged.customCurrencies)) merged.customCurrencies = [];
+      return Object.freeze(merged);
     }
 
-    const smartThreshold = typeof options.smartThreshold === 'number'
-      ? options.smartThreshold
-      : (parseInt(options.smartThreshold, 10) || 100000);
-    const smartStyle = options.smartStyle || 'classic'; // 'classic' | 'slang'
+    /** @param {Record<string, any> | null | undefined} raw */
+    function normalizeRates(raw) {
+      /** @type {Record<string, number>} */
+      const out = { ...Currencies.FALLBACK_RATES };
+      for (const [code, value] of Object.entries(raw || {})) {
+        if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+          out[code.toUpperCase()] = value;
+        }
+      }
+      return Object.freeze(out);
+    }
 
-    const applyRound = (v) => {
+    /**
+     * @param {number} amount
+     * @param {string} from
+     * @param {string} to
+     * @param {Record<string, number> | null | undefined} rates
+     */
+    function convert(amount, from, to, rates) {
+      if (typeof amount !== 'number' || Number.isNaN(amount)) return NaN;
+      if (from === to) return amount;
+      const fromRate = rates && rates[from];
+      const toRate = rates && rates[to];
+      if (!fromRate || !toRate) return NaN;
+      return (amount / fromRate) * toRate;
+    }
+
+    /** @param {string | null | undefined} multiplierStr */
+    function parseMultiplier(multiplierStr) {
+      if (!multiplierStr) return 1;
+      return MULTIPLIER_LOOKUP.get(stripToLetters(multiplierStr)) || 1;
+    }
+
+    /** @param {string} clean @param {string | null} currencyCode */
+    function parseSingleSeparator(clean, currencyCode) {
+      const sep = clean.includes(',') ? ',' : '.';
+      const parts = clean.split(sep);
+      if (parts.length > 2) return parts.join('');
+      const [intPart, decPart] = parts;
+      const looksLikeThousands =
+        decPart.length === 3 && intPart.length >= 1 && intPart.length <= 3 && !clean.includes(' ');
+      const dotIsThousands =
+        sep === '.' && currencyCode ? Currencies.usesEuropeanDotThousands(currencyCode) : false;
+      if (looksLikeThousands && (sep === ',' || dotIsThousands)) return intPart + decPart;
+      return intPart + '.' + decPart;
+    }
+
+    /** @param {string} rawStr @param {string | null} [currencyCode] */
+    function parseNumber(rawStr, currencyCode = null) {
+      if (!rawStr || typeof rawStr !== 'string') return NaN;
+      let clean = rawStr.replace(/[\u00A0\u202F\u2009]/g, ' ').trim();
+      clean = clean.replace(new RegExp('[,.][\\s' + DASHES + ']*$'), '').trim();
+      clean = clean.replace(/^[^\d.,]+/, '').replace(/[^\d.,]+$/, '');
+      if (!clean || !/\d/.test(clean)) return NaN;
+
+      if (clean.includes(',') && clean.includes('.')) {
+        const commaLast = clean.lastIndexOf(',') > clean.lastIndexOf('.');
+        clean = commaLast ? clean.replace(/\./g, '').replace(',', '.') : clean.replace(/,/g, '');
+      } else if (clean.includes(',') || clean.includes('.')) {
+        clean = parseSingleSeparator(clean, currencyCode);
+      }
+      const val = parseFloat(clean.replace(/\s+/g, ''));
+      return Number.isFinite(val) ? val : NaN;
+    }
+
+    // ---------- formatting ----------
+
+    /** @param {number} v @param {string} dir */
+    function roundBy(v, dir) {
       if (dir === 'up') return Math.ceil(v);
       if (dir === 'down') return Math.floor(v);
       return Math.round(v);
-    };
+    }
 
-    let num = val;
-    let suffix = "";
-    let isSmartAbbreviated = false;
+    /** @type {Array<[number, string, string, string]>} */
+    const SMART_STEPS = [
+      [1e12, 'кккк', ' T', ' трлн'],
+      [1e9, 'ккк', ' B', ' млрд'],
+      [1e6, 'кк', ' M', ' млн'],
+      [1e3, 'к', ' k', ' тыс.']
+    ];
 
-    if (r === 'smart') {
-      const roundedInt = applyRound(num);
-      if (roundedInt >= smartThreshold) {
-        isSmartAbbreviated = true;
-        if (roundedInt >= 1e12) {
-          num = num / 1e12;
-          suffix = smartStyle === 'slang' ? "кккк" : (lang === 'en' ? " T" : " трлн");
-        } else if (roundedInt >= 1e9) {
-          num = num / 1e9;
-          suffix = smartStyle === 'slang' ? "ккк" : (lang === 'en' ? " B" : " млрд");
-        } else if (roundedInt >= 1e6) {
-          num = num / 1e6;
-          suffix = smartStyle === 'slang' ? "кк" : (lang === 'en' ? " M" : " млн");
-        } else if (roundedInt >= 1e3) {
-          num = num / 1e3;
-          suffix = smartStyle === 'slang' ? "к" : (lang === 'en' ? " k" : " тыс.");
+    /** @param {number} val @param {Record<string, any>} s @param {string} lang */
+    function formatBody(val, s, lang) {
+      const mode = s.rounding;
+      const dir = s.roundingDirection;
+      let num = val;
+      let suffix = '';
+      let abbreviated = false;
+      if (mode === 'smart') {
+        const rounded = roundBy(num, dir);
+        const step =
+          rounded >= s.smartThreshold ? SMART_STEPS.find((st) => rounded >= st[0]) : undefined;
+        if (step) {
+          abbreviated = true;
+          num = num / step[0];
+          suffix = s.smartStyle === 'slang' ? step[1] : lang === 'en' ? step[2] : step[3];
+        } else {
+          num = rounded;
         }
-      } else {
-        // Below smart threshold: format as full integer number
-        num = roundedInt;
+      } else if (mode === '0') {
+        num = roundBy(num, dir);
+      } else if (mode === '2') {
+        num = roundBy(num * 100, dir) / 100;
       }
-    } else if (r === '0') {
-      num = applyRound(num);
-    } else if (r === '2') {
-      num = applyRound(num * 100) / 100;
+      let str;
+      if (abbreviated) str = num.toFixed(2).replace(/\.00$/, '').replace(/(\.\d)0$/, '$1');
+      else if (mode === '2') str = num.toFixed(2);
+      else if (mode === '0' || mode === 'smart') str = num.toFixed(0);
+      else str = Math.round(num * 100) / 100 === num ? String(num) : num.toFixed(2);
+      const [int, dec = ''] = str.split('.');
+      return { int, dec, suffix };
     }
 
-    let numStr;
-    if (isSmartAbbreviated) {
-      // Smart abbreviation: format up to 2 decimal places and strip redundant trailing zeros
-      let s = num.toFixed(2);
-      s = s.replace(/\.00$/, '').replace(/(\.\d)0$/, '$1');
-      numStr = s;
-    } else if (r === '2') {
-      numStr = num.toFixed(2);
-    } else if (r === '0' || (r === 'smart' && !isSmartAbbreviated)) {
-      numStr = num.toFixed(0);
-    } else {
-      numStr = Math.round(num * 100) / 100 === num ? num.toString() : num.toFixed(2);
+    /** @param {Record<string, any>} s @param {string} lang */
+    function resolveSeparators(s, lang) {
+      const thousand =
+        s.thousandSeparator !== undefined ? s.thousandSeparator : lang === 'en' ? ',' : ' ';
+      let decimal = s.decimalSeparator;
+      if (decimal === undefined) {
+        if (thousand === '.') decimal = ',';
+        else if (thousand === ',') decimal = '.';
+        else decimal = lang === 'en' ? '.' : ',';
+      }
+      return { thousand, decimal };
     }
 
-    const parts = numStr.split('.');
-    let intPart = parts[0];
-    const decPart = parts.length > 1 ? parts[1] : "";
-
-    if (tSep) {
-      intPart = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, tSep);
+    /** @param {number} val @param {string} target @param {Record<string, any>} s */
+    function formatCurrency(val, target, s) {
+      if (typeof val !== 'number' || Number.isNaN(val)) return '';
+      const lang = s.language === 'en' ? 'en' : 'ru';
+      const { thousand, decimal } = resolveSeparators(s, lang);
+      const body = formatBody(val, s, lang);
+      let text = body.int;
+      if (thousand) text = text.replace(/\B(?=(\d{3})+(?!\d))/g, thousand);
+      if (body.dec) text += decimal + body.dec;
+      text += body.suffix;
+      const sym = Currencies.getSymbol(target);
+      return Currencies.isPrefixSymbol(target) ? sym + text : text + ' ' + sym;
     }
 
-    let res = intPart;
-    if (decPart) {
-      res += dSep + decPart;
+    // ---------- token tables and regex compilation ----------
+
+    /** @param {Record<string, any>} settings @returns {Set<string> | null} */
+    function enabledSetOf(settings) {
+      const list = settings.enabledCurrencies;
+      if (!Array.isArray(list)) return null;
+      return new Set(list.map((c) => Currencies.normalizeCurrencyCode(String(c))).filter(Boolean));
     }
 
-    if (suffix) {
-      res += suffix;
+    /** @param {Record<string, any>} settings @param {boolean} ignoreEnabled */
+    function buildTokenMap(settings, ignoreEnabled) {
+      const enabled = ignoreEnabled ? null : enabledSetOf(settings);
+      /** @type {Map<string, string>} */
+      const map = new Map();
+      const allowed = (/** @type {string} */ code) => enabled === null || enabled.has(code);
+      for (const [token, code] of Object.entries(Currencies.DEFAULT_SYMBOL_MAP)) {
+        if (token === '$' && !settings.assumeDollarIsUSD) continue;
+        if (allowed(String(code))) map.set(token.toLowerCase(), String(code));
+      }
+      for (const item of settings.customCurrencies) {
+        const code =
+          item && typeof item.code === 'string' ? Currencies.normalizeCurrencyCode(item.code) : '';
+        const symbol = item && typeof item.symbol === 'string' ? item.symbol.trim() : '';
+        if (!code || !symbol || !allowed(code)) continue;
+        map.set(symbol.toLowerCase(), code);
+        map.set(code.toLowerCase(), code);
+      }
+      return map;
     }
 
-    const sym = CURRENCY_SYMBOLS[targetCurrency] || targetCurrency;
-    const isPrefix = PREFIX_SYMBOL_CURRENCIES.has(targetCurrency);
-
-    if (isPrefix) {
-      return sym + res;
-    } else {
-      return res + " " + sym;
+    /** @param {string} token */
+    function tokenPattern(token) {
+      const startsLetter = new RegExp('^' + LETTER).test(token);
+      const endsLetter = new RegExp(LETTER + '$').test(token);
+      return (
+        (startsLetter ? '(?<!' + LETTER + ')' : '') +
+        escapeRegex(token) +
+        (endsLetter ? '(?!' + LETTER + ')' : '')
+      );
     }
-  }
 
-  /**
-   * Backward-compatible RUB formatter calling formatCurrency
-   */
-  function formatRUB(val, options = {}) {
-    return formatCurrency(val, "RUB", options);
-  }
+    /** @param {Map<string, string>} map */
+    function buildMatcher(map) {
+      const tokens = [...map.keys()].sort((a, b) => b.length - a.length);
+      const token = tokens.length ? '(?:' + tokens.map(tokenPattern).join('|') + ')' : '(?!)';
+      const mult = '(' + SP + '*(?:' + MULTIPLIER_PATTERN + ')(?!' + LETTER + '))?';
+      const source =
+        '(' + token + SP + '*)?(' + NUMBER_PATTERN + ')' + mult + '(' + SP + '*' + token + ')?';
+      return { map, source };
+    }
 
-  /**
-   * Formats hover tooltip without 'Оригинал:' or '=':
-   * e.g. "$100 (89.50 ₽)" or "100 € ($1.08)"
-   */
-  function formatTooltip(originalDisplay, originalCurrency, targetCurrency, rates, options = {}) {
-    if (!rates || !originalCurrency || !targetCurrency) return originalDisplay;
-    const rate = convert(1, originalCurrency, targetCurrency, rates);
-    if (isNaN(rate)) return originalDisplay;
+    /**
+     * @typedef {{ start: number, end: number, numberText: string, multiplier: string,
+     *   token: string | null }} Candidate
+     */
 
-    const dSep = options.decimalSeparator || (options.language === 'en' ? '.' : ',');
-    const formattedRate = rate >= 10 ? rate.toFixed(2) : (rate >= 1 ? rate.toFixed(2) : rate.toFixed(4));
-    const localizedRate = formattedRate.replace('.', dSep);
+    /** @param {string} text @param {{ source: string }} matcher @returns {Candidate[]} */
+    function collectCandidates(text, matcher) {
+      const regex = new RegExp(matcher.source, 'gi');
+      /** @type {Candidate[]} */
+      const out = [];
+      let m;
+      while ((m = regex.exec(text)) !== null) {
+        if (m[0] === '') {
+          regex.lastIndex++;
+          continue;
+        }
+        let end = m.index + m[0].length;
+        let suffix = m[4] || '';
+        if (m[1] && suffix) {
+          // The trailing token belongs to the next number, not to this one.
+          end -= suffix.length;
+          regex.lastIndex = end;
+          suffix = '';
+        }
+        out.push({
+          start: m.index,
+          end,
+          numberText: m[2],
+          multiplier: (m[3] || '').trim(),
+          token: (m[1] || suffix).trim() || null
+        });
+      }
+      return out;
+    }
 
-    const sym = CURRENCY_SYMBOLS[targetCurrency] || targetCurrency;
-    const isPrefix = PREFIX_SYMBOL_CURRENCIES.has(targetCurrency);
-    const rateDisplay = isPrefix ? `${sym}${localizedRate}` : `${localizedRate} ${sym}`;
-
-    return `${originalDisplay} (${rateDisplay})`;
-  }
-
-  /**
-   * Checks if candidate match should be skipped (e.g. stop words, years, IP, etc.)
-   */
-  function shouldSkipMatch(textBefore, textAfter, amount, hasExplicitSymbol, minAmount = 1) {
-    if (!hasExplicitSymbol && STOP_WORDS_REGEX.test(textBefore)) return true;
-
-    if (!hasExplicitSymbol) {
+    /** @param {string} text @param {Candidate} cand @param {number} amount */
+    function failsImplicitGuards(text, cand, amount) {
+      if (STOP_WORDS.test(text.slice(0, cand.start))) return true;
       if (amount < 100) return true;
-      if (amount >= 1900 && amount <= 2100) return true;
-      if (amount < minAmount) return true;
-    } else {
-      if (amount <= 0) return true;
+      return amount >= 1900 && amount <= 2100;
     }
 
-    return false;
-  }
-
-  /**
-   * Check table header for currency indications
-   */
-  function checkHeaderForCurrency(headerText) {
-    if (!headerText) return null;
-    const clean = headerText.toUpperCase();
-    if (HEADER_KEYWORDS["RUB"].some(k => clean.includes(k))) return "RUB";
-
-    for (const cur in HEADER_KEYWORDS) {
-      if (cur === "RUB") continue;
-      if (HEADER_KEYWORDS[cur].some(k => clean.includes(k))) {
-        return cur;
+    /** @template T @param {() => T} fn @returns {T | null} */
+    function safeCall(fn) {
+      try {
+        return fn() || null;
+      } catch {
+        return null;
       }
     }
-    return null;
+
+    /**
+     * @param {(code: string) => boolean} isEnabled
+     * @param {boolean} assumeDollar
+     * @returns {Record<string, RegExp[]>}
+     */
+    function buildHeaderMatchers(isEnabled, assumeDollar) {
+      /** @type {Record<string, RegExp[]>} */
+      const out = {};
+      const edge = 'A-ZА-ЯЁŁČ';
+      for (const [code, keywords] of Object.entries(Currencies.HEADER_KEYWORDS)) {
+        if (!isEnabled(code)) continue;
+        out[code] = /** @type {string[]} */ (keywords)
+          .filter((k) => assumeDollar || !k.includes('$'))
+          .map((k) => {
+            const start = new RegExp('^[' + edge + ']', 'i').test(k) ? '(?<![' + edge + '])' : '';
+            const end = new RegExp('[' + edge + ']$', 'i').test(k) ? '(?![' + edge + '])' : '';
+            return new RegExp(start + escapeRegex(k) + end);
+          });
+      }
+      return out;
+    }
+
+    // ---------- evaluate (Quick Calculator and Live Sandbox) ----------
+
+    /**
+     * @param {Candidate} cand @param {string} source @param {string} text
+     * @param {boolean} ignore @param {boolean} swapped @param {Record<string, any>} env
+     */
+    function finishEvaluation(cand, source, text, ignore, swapped, env) {
+      const amount = parseNumber(cand.numberText, source) * parseMultiplier(cand.multiplier);
+      if (!Number.isFinite(amount)) return { ok: false, reason: 'invalid_input' };
+      const from = swapped ? env.target : source;
+      const to = swapped ? source : env.target;
+      const converted = convert(amount, from, to, env.rates);
+      if (!Number.isFinite(converted)) return { ok: false, reason: 'no_rate', from, to };
+      const formatted = formatCurrency(converted, to, env.settings);
+      const filteredByMinimum = !ignore && amount < env.settings.minimumAmount;
+      let preview = text + ' (' + formatted + ')';
+      if (filteredByMinimum) preview = text;
+      else if (env.settings.displayMode === 'replace') preview = formatted;
+      return {
+        ok: true,
+        amount,
+        from,
+        to,
+        fromSymbol: Currencies.getSymbol(from),
+        toSymbol: Currencies.getSymbol(to),
+        converted,
+        formatted,
+        directionLabel: from + ' \u2192 ' + to,
+        filteredByMinimum,
+        preview
+      };
+    }
+
+    /**
+     * @param {string} input
+     * @param {{ ignoreEnabledFilter?: boolean, swapped?: boolean }} opts
+     * @param {Record<string, any>} env
+     */
+    function evaluateInput(input, opts, env) {
+      const text = typeof input === 'string' ? input.trim() : '';
+      if (!text) return { ok: false, reason: 'empty' };
+      const cand = collectCandidates(text, env.matcher)[0];
+      if (!cand) return { ok: false, reason: 'invalid_input' };
+      const found = cand.token ? env.lookup(cand.token, env.matcher.map) : null;
+      const ignore = Boolean(opts.ignoreEnabledFilter);
+      if (found && env.hardwareBlocks(found.code, text.slice(cand.end))) {
+        return { ok: false, reason: 'invalid_input' };
+      }
+      if (!found && !ignore) return { ok: false, reason: 'no_currency' };
+      if (found && !ignore && !env.isEnabled(found.code)) {
+        return { ok: false, reason: 'disabled_currency', from: found.code };
+      }
+      const source = found ? found.code : env.target === 'USD' ? 'EUR' : 'USD';
+      return finishEvaluation(cand, source, text, ignore, Boolean(opts.swapped), env);
+    }
+
+    // ---------- engine ----------
+
+    /**
+     * @typedef {{ code: string, symbol: string }} Token
+     * @typedef {{
+     *   siblingBefore?: () => Token | null,
+     *   tableCurrency?: () => string | null,
+     *   textAfterNode?: string
+     * }} ScanContext
+     */
+
+    /** @param {{ settings?: Record<string, any>, rates?: Record<string, number> }} [config] */
+    function compile(config = {}) {
+      const settings = normalizeSettings(config.settings);
+      const rates = normalizeRates(config.rates);
+      const target = settings.targetCurrency;
+      const enabled = enabledSetOf(settings);
+      const isEnabled = (/** @type {string} */ code) => enabled === null || enabled.has(code);
+      const scanMap = buildTokenMap(settings, false);
+      const scanMatcher = buildMatcher(scanMap);
+      /** @type {ReturnType<typeof buildMatcher> | null} */
+      let fullMatcher = null;
+      const getFullMatcher = () =>
+        fullMatcher || (fullMatcher = buildMatcher(buildTokenMap(settings, true)));
+      const headerMatchers = buildHeaderMatchers(isEnabled, Boolean(settings.assumeDollarIsUSD));
+
+      /** @param {string} raw @param {Map<string, string>} map */
+      const lookup = (raw, map) => {
+        const t = raw.trim();
+        if (!t) return null;
+        const direct = map.get(t.toLowerCase());
+        if (direct) return { code: direct, symbol: t };
+        const stripped = t.replace(/^[\s([{"'«]+|[\s)\]}"'»:.,\d\u00A0\u202F]+$/g, '');
+        const code = stripped ? map.get(stripped.toLowerCase()) : undefined;
+        return code ? { code, symbol: stripped } : null;
+      };
+
+      /** @param {string} code @param {string | undefined} textAfter */
+      const hardwareBlocks = (code, textAfter) =>
+        code === 'AMD' && HARDWARE_AFTER_AMD.test(textAfter || '');
+
+      /** @param {string} token @param {{ textAfter?: string }} [ctx] */
+      function resolveToken(token, ctx) {
+        if (typeof token !== 'string') return null;
+        const found = lookup(token, scanMap);
+        if (!found || hardwareBlocks(found.code, ctx && ctx.textAfter)) return null;
+        return found;
+      }
+
+      /** @param {string} headerText */
+      function resolveHeader(headerText) {
+        if (typeof headerText !== 'string' || !headerText) return null;
+        const upper = headerText.toUpperCase();
+        const order = ['RUB', ...Object.keys(headerMatchers).filter((c) => c !== 'RUB')];
+        for (const code of order) {
+          const patterns = headerMatchers[code];
+          if (patterns && patterns.some((re) => re.test(upper))) return code;
+        }
+        return null;
+      }
+
+      /**
+       * @param {Candidate} cand @param {string} from
+       * @param {'inline' | 'sibling' | 'table'} source @param {string} text @param {string} symbol
+       */
+      function buildMatch(cand, from, source, text, symbol) {
+        const amount = parseNumber(cand.numberText, from) * parseMultiplier(cand.multiplier);
+        if (!Number.isFinite(amount) || amount <= 0 || amount < settings.minimumAmount) return null;
+        if (source === 'table' && failsImplicitGuards(text, cand, amount)) return null;
+        const converted = convert(amount, from, target, rates);
+        if (!Number.isFinite(converted)) return null;
+        const match = {
+          text: text.slice(cand.start, cand.end),
+          amount,
+          from,
+          symbol: symbol || Currencies.getSymbol(from),
+          to: target,
+          converted,
+          formatted: formatCurrency(converted, target, settings),
+          source
+        };
+        // Offsets are non-enumerable so matches compare by content only.
+        Object.defineProperty(match, 'start', { value: cand.start });
+        Object.defineProperty(match, 'end', { value: cand.end });
+        return match;
+      }
+
+      /** @param {Candidate} cand @param {string} text @param {string} after */
+      function inlineMatch(cand, text, after) {
+        const found = lookup(/** @type {string} */ (cand.token), scanMap);
+        if (!found || hardwareBlocks(found.code, after)) return null;
+        return buildMatch(cand, found.code, 'inline', text, found.symbol);
+      }
+
+      /** @param {Candidate} cand @param {string} text @param {ScanContext} ctx */
+      function contextMatch(cand, text, ctx) {
+        const before = text.slice(0, cand.start);
+        if (before.trim() !== '' && !STOP_WORDS.test(before)) return null;
+        if (text.slice(cand.end).trim() !== '') return null;
+        const sib = ctx.siblingBefore ? safeCall(ctx.siblingBefore) : null;
+        if (sib && isEnabled(sib.code)) return buildMatch(cand, sib.code, 'sibling', text, sib.symbol);
+        const tableCode = ctx.tableCurrency ? safeCall(ctx.tableCurrency) : null;
+        if (tableCode && isEnabled(tableCode)) return buildMatch(cand, tableCode, 'table', text, '');
+        return null;
+      }
+
+      /** @param {string} text @param {ScanContext} [ctx] */
+      function scanText(text, ctx = {}) {
+        if (typeof text !== 'string' || !text || scanMap.size === 0) return [];
+        const matches = [];
+        for (const cand of collectCandidates(text, scanMatcher)) {
+          const after = text.slice(cand.end) + (ctx.textAfterNode || '');
+          const match = cand.token ? inlineMatch(cand, text, after) : contextMatch(cand, text, ctx);
+          if (match) matches.push(match);
+        }
+        return matches;
+      }
+
+      /** @param {string} original @param {string} from @param {string} to */
+      function formatRateTooltip(original, from, to) {
+        const rate = convert(1, from, to, rates);
+        if (!Number.isFinite(rate)) return original;
+        const dSep = settings.decimalSeparator || (settings.language === 'en' ? '.' : ',');
+        const localized = (rate >= 1 ? rate.toFixed(2) : rate.toFixed(4)).replace('.', dSep);
+        const sym = Currencies.getSymbol(to);
+        const shown = Currencies.isPrefixSymbol(to) ? sym + localized : localized + ' ' + sym;
+        return original + ' (' + shown + ')';
+      }
+
+      /** @param {string} input @param {{ ignoreEnabledFilter?: boolean, swapped?: boolean }} [opts] */
+      function evaluate(input, opts = {}) {
+        return evaluateInput(input, opts, {
+          settings,
+          rates,
+          target,
+          isEnabled,
+          lookup,
+          hardwareBlocks,
+          matcher: getFullMatcher()
+        });
+      }
+
+      /** @param {{ settings?: Record<string, any>, rates?: Record<string, number> }} [patch] */
+      function withPatch(patch = {}) {
+        return compile({
+          settings: { ...config.settings, ...patch.settings },
+          rates: patch.rates || config.rates
+        });
+      }
+
+      return Object.freeze({
+        settings,
+        rates,
+        hasActiveCurrencies: scanMap.size > 0,
+        scanText,
+        resolveToken,
+        resolveHeader,
+        evaluate,
+        withPatch,
+        formatRateTooltip,
+        formatAmount: (/** @type {number} */ value, /** @type {string} */ to = target) =>
+          formatCurrency(value, to, settings)
+      });
+    }
+
+    return {
+      MULTIPLIERS,
+      compile,
+      convert,
+      parseNumber,
+      parseMultiplier
+    };
   }
-
-  return {
-    DEFAULT_SYMBOL_MAP,
-    CURRENCY_SYMBOLS,
-    PREFIX_SYMBOL_CURRENCIES,
-    MULTIPLIERS,
-    buildSymbolMap,
-    buildMatchRegexes,
-    detectCurrency,
-    parseNumber,
-    parseMultiplier,
-    convert,
-    formatCurrency,
-    formatRUB,
-    formatTooltip,
-    shouldSkipMatch,
-    checkHeaderForCurrency
-  };
-});
-
+);
