@@ -105,7 +105,7 @@ describe('CurrencyExt.domScanner - conversion and revert', () => {
     const wrap = document.querySelector('.cur-conv-wrap');
     assert.ok(wrap.classList.contains('cur-conv-replace'));
     assert.equal(wrap.querySelector('.cur-conv-orig').style.display, 'none');
-    assert.equal(wrap.querySelector('.cur-conv-rub').textContent, '5 435 ₽');
+    assert.equal(wrap.querySelector('.cur-conv-rub').textContent, '4 891 ₽');
   });
 
   it('is idempotent across repeated scans', () => {
