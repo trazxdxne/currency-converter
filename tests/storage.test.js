@@ -4,8 +4,11 @@ const StorageModule = require('../src/shared/storage.js');
 
 /**
  * In-memory fake chrome.storage port for deterministic adapter testing.
+ * @param {Record<string, any>} [initialSync]
+ * @param {Record<string, any>} [initialLocal]
  */
 function createFakeStoragePort(initialSync = {}, initialLocal = {}) {
+  /** @type {{ sync: Record<string, any>, local: Record<string, any> }} */
   const state = {
     sync: structuredClone(initialSync),
     local: structuredClone(initialLocal)
@@ -13,8 +16,10 @@ function createFakeStoragePort(initialSync = {}, initialLocal = {}) {
   /** @type {Array<(changes: Record<string, {oldValue?: unknown, newValue?: unknown}>, area: string) => void>} */
   const listeners = [];
 
+  /** @param {'sync' | 'local'} areaName */
   function makeArea(areaName) {
     return {
+      /** @param {string | string[] | null} [keys] */
       async get(keys) {
         const store = state[areaName];
         if (keys === null || keys === undefined) {
@@ -30,6 +35,7 @@ function createFakeStoragePort(initialSync = {}, initialLocal = {}) {
         }
         return out;
       },
+      /** @param {Record<string, any>} items */
       async set(items) {
         const store = state[areaName];
         /** @type {Record<string, {oldValue?: unknown, newValue?: unknown}>} */
@@ -43,6 +49,7 @@ function createFakeStoragePort(initialSync = {}, initialLocal = {}) {
           fn(changes, areaName);
         }
       },
+      /** @param {string | string[]} keys */
       async remove(keys) {
         const store = state[areaName];
         const keyList = Array.isArray(keys) ? keys : [keys];
@@ -70,9 +77,11 @@ function createFakeStoragePort(initialSync = {}, initialLocal = {}) {
       sync: makeArea('sync'),
       local: makeArea('local'),
       onChanged: {
+        /** @param {any} fn */
         addListener(fn) {
           listeners.push(fn);
         },
+        /** @param {any} fn */
         removeListener(fn) {
           const idx = listeners.indexOf(fn);
           if (idx !== -1) listeners.splice(idx, 1);
@@ -180,9 +189,47 @@ describe('CurrencyExt.storage - Domain Boundary Matching & Per-Site Toggle', () 
     assert.equal(StorageModule.normalizeDomain('https://www.Ebay.com/itm/123?foo=bar'), 'ebay.com');
     assert.equal(StorageModule.normalizeDomain('  sub.bank.ru:8443/login '), 'sub.bank.ru');
     assert.equal(StorageModule.normalizeDomain('localhost'), 'localhost');
+    assert.equal(StorageModule.normalizeDomain('ftp://files.example.com'), null);
+    assert.equal(StorageModule.normalizeDomain('a.b'), 'a.b');
+    assert.equal(StorageModule.normalizeDomain('ab'), null);
+    assert.equal(StorageModule.normalizeDomain(null), null);
     assert.equal(StorageModule.normalizeDomain(''), null);
     assert.equal(StorageModule.normalizeDomain('   '), null);
     assert.equal(StorageModule.normalizeDomain('not a domain'), null);
+    assert.deepEqual(StorageModule.toggleIgnoredDomain('', ['ebay.com']), {
+      domain: null,
+      isIgnored: false,
+      ignoredSites: ['ebay.com']
+    });
+    assert.equal(StorageModule.normalizeSettingsRecord({ separator: ',' }).thousandSeparator, ',');
+    assert.equal(StorageModule.normalizeSettingsRecord({ separator: ' ' }).thousandSeparator, ' ');
+  });
+
+  it('falls back safely to defaults when storage port throws', async () => {
+    const brokenStore = StorageModule.createStorage({
+      sync: {
+        async get() {
+          throw new Error('Context invalidated');
+        },
+        async set() {},
+        async remove() {}
+      },
+      local: {
+        async get() {
+          throw new Error('Context invalidated');
+        },
+        async set() {},
+        async remove() {}
+      }
+    });
+    const settings = await brokenStore.getSettings();
+    assert.equal(settings.targetCurrency, 'RUB');
+    const rates = await brokenStore.getRates();
+    assert.equal(rates.source, 'default');
+    assert.equal(await brokenStore.getAppId(), '');
+    assert.equal(await brokenStore.consumeTargetOptionsTab(), null);
+    const unsub = brokenStore.onContentRelevantChange(() => {});
+    unsub();
   });
 
   it('matches exact domains and subdomains without substring false positives (x.com vs netflix.com)', () => {
@@ -214,6 +261,7 @@ describe('CurrencyExt.storage - Filtered Change Watcher & Transient Tab Key', ()
   it('ignores transient local UI keys like targetOptionsTab and appId in content-script watcher', async () => {
     const { port } = createFakeStoragePort();
     const store = StorageModule.createStorage(port);
+    /** @type {Array<{ area: string, keys: string[] }>} */
     const events = [];
     const unsubscribe = store.onContentRelevantChange((evt) => events.push(evt));
 

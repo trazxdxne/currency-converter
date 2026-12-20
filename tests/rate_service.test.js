@@ -4,23 +4,38 @@ const RateService = require('../src/background/rate_service.js');
 
 const GOOD = { USD: 1, RUB: 90, EUR: 0.92 };
 
+/** @param {any} body @param {boolean} [ok] @param {number} [status] */
 function jsonResponse(body, ok = true, status = 200) {
   return { ok, status, json: async () => body };
 }
 
+/**
+ * @param {{
+ *   responses?: any[],
+ *   appId?: string,
+ *   cached?: any,
+ *   interval?: number
+ * }} [opts]
+ */
 function makeEnv({ responses = [], appId = '', cached = null, interval = 60 } = {}) {
+  /** @type {any[]} */
   const calls = [];
+  /** @type {any[]} */
   const saved = [];
+  /** @type {any[]} */
   const alarms = [];
+  /** @type {any[]} */
   const warnings = [];
+  /** @type {any[]} */
   const queue = [...responses];
+  /** @type {Record<string, any>} */
   const env = {
     calls,
     saved,
     alarms,
     warnings,
     migrations: 0,
-    fetch: async (url, init) => {
+    fetch: async (/** @type {string} */ url, /** @type {any} */ init) => {
       calls.push({ url, init });
       const next = queue.shift();
       if (next instanceof Error) throw next;
@@ -30,13 +45,16 @@ function makeEnv({ responses = [], appId = '', cached = null, interval = 60 } = 
       getAppId: async () => appId,
       getSettings: async () => ({ refreshInterval: interval }),
       getRates: async () => cached || { rates: null, lastUpdated: 0, source: 'default' },
-      saveRates: async (rates, source) => saved.push({ rates, source }),
+      saveRates: async (/** @type {any} */ rates, /** @type {string} */ source) =>
+        saved.push({ rates, source }),
       runMigrations: async () => {
         env.migrations += 1;
       }
     },
-    alarmsApi: { create: (name, info) => alarms.push({ name, info }) },
-    logger: { warn: (...args) => warnings.push(args) }
+    alarmsApi: {
+      create: (/** @type {string} */ name, /** @type {any} */ info) => alarms.push({ name, info })
+    },
+    logger: { warn: (/** @type {any[]} */ ...args) => warnings.push(args) }
   };
   env.service = RateService.create({
     fetch: env.fetch,
@@ -61,7 +79,11 @@ describe('CurrencyExt.rateService - provider chain', () => {
   it('falls through failing providers and never logs the appId', async () => {
     const env = makeEnv({
       appId: 'SECRETKEY',
-      responses: [new Error('network down'), jsonResponse({}, false, 503), jsonResponse({ rates: GOOD })]
+      responses: [
+        new Error('network down'),
+        jsonResponse({}, false, 503),
+        jsonResponse({ rates: GOOD })
+      ]
     });
     const result = await env.service.refresh();
     assert.equal(result.source, 'backup_api');
@@ -83,7 +105,7 @@ describe('CurrencyExt.rateService - provider chain', () => {
       responses: [
         jsonResponse({ rates: { USD: 1, EUR: 0.9 } }),
         jsonResponse({ rates: { USD: 1, RUB: 'x' } }),
-        jsonResponse({ rates: { USD: 1, RUB: 90, EUR: -3, BAD: NaN, OK: 2 } })
+        jsonResponse({ rates: { USD: 1, RUB: 90, EUR: -3, BAD: Number.NaN, OK: 2 } })
       ]
     });
     const result = await env.service.refresh();
@@ -117,7 +139,7 @@ describe('CurrencyExt.rateService - alarms and messages', () => {
     env.service.setupAlarm('abc');
     env.service.setupAlarm(120);
     assert.deepEqual(
-      env.alarms.map((a) => a.info.periodInMinutes),
+      env.alarms.map((/** @type {any} */ a) => a.info.periodInMinutes),
       [5, 60, 120]
     );
     assert.equal(env.alarms[0].name, 'refresh_rates');
@@ -132,11 +154,18 @@ describe('CurrencyExt.rateService - alarms and messages', () => {
     assert.equal(env.service.handleMessage({ action: 'nope' }), undefined);
   });
 
-  it('runs migrations, alarm setup and a first fetch on install', async () => {
-    const env = makeEnv({ interval: 15, responses: [jsonResponse({ rates: GOOD })] });
+  it('runs migrations, alarm setup, first fetch on install, and triggers refresh on matching alarm', async () => {
+    const env = makeEnv({
+      interval: 15,
+      responses: [jsonResponse({ rates: GOOD }), jsonResponse({ rates: GOOD })]
+    });
     await env.service.onInstalled();
     assert.equal(env.migrations, 1);
     assert.equal(env.alarms[0].info.periodInMinutes, 15);
     assert.equal(env.saved.length, 1);
+
+    assert.equal(env.service.onAlarm({ name: 'unrelated' }), undefined);
+    await env.service.onAlarm({ name: RateService.ALARM_NAME });
+    assert.equal(env.saved.length, 2);
   });
 });

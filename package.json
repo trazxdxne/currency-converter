@@ -12,14 +12,7 @@
     "lint:fix": "biome check --write src tests manifest.json package.json",
     "verify": "npm run typecheck && npm run lint && npm run test:coverage && npm run test:e2e"
   },
-  "keywords": [
-    "currency",
-    "converter",
-    "rub",
-    "chromium",
-    "extension",
-    "manifest-v3"
-  ],
+  "keywords": ["currency", "converter", "rub", "chromium", "extension", "manifest-v3"],
   "author": "trazxdxne",
   "license": "MIT",
   "devDependencies": {

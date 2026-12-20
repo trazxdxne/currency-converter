@@ -8,8 +8,9 @@
  * Regex compilation, number parsing, multipliers, guards and rounding stay
  * behind that seam.
  */
-(function (root, factory) {
-  const ns = /** @type {Record<string, any>} */ (root.CurrencyExt || (root.CurrencyExt = {}));
+((root, factory) => {
+  if (!root.CurrencyExt) root.CurrencyExt = {};
+  const ns = /** @type {Record<string, any>} */ (root.CurrencyExt);
   const currencies =
     typeof module === 'object' && module.exports ? require('./currencies.js') : ns.currencies;
   const api = factory(currencies);
@@ -19,14 +20,11 @@
   ns.converter = api;
 })(
   /** @type {any} */ (typeof globalThis !== 'undefined' ? globalThis : this),
-  function (/** @type {any} */ Currencies) {
-    'use strict';
-
+  (/** @type {any} */ Currencies) => {
     const LETTER = '[a-zA-Z\\u0400-\\u04FF\\u00C0-\\u024F]';
     const SP = '[ \\u00A0\\u202F\\t]';
     const DASHES = '-\\u2013\\u2014';
-    const NUMBER_PATTERN =
-      '(?:\\d+(?:[.,]\\d+|[ \\u00A0\\u202F]\\d{3}(?!\\d))*(?:[,.][' + DASHES + ']+)?|[.,]\\d+)';
+    const NUMBER_PATTERN = `(?:\\d+(?:[.,]\\d+|[ \\u00A0\\u202F]\\d{3}(?!\\d))*(?:[,.][${DASHES}]+)?|[.,]\\d+)`;
 
     /** @type {Record<string, number>} */
     const MULTIPLIERS = Object.freeze({
@@ -138,7 +136,7 @@
 
     /** @param {unknown} value @param {number} fallback */
     function toFiniteNumber(value, fallback) {
-      const n = typeof value === 'number' ? value : parseFloat(String(value));
+      const n = typeof value === 'number' ? value : Number.parseFloat(String(value));
       return Number.isFinite(n) ? n : fallback;
     }
 
@@ -177,11 +175,11 @@
      * @param {Record<string, number> | null | undefined} rates
      */
     function convert(amount, from, to, rates) {
-      if (typeof amount !== 'number' || Number.isNaN(amount)) return NaN;
+      if (typeof amount !== 'number' || Number.isNaN(amount)) return Number.NaN;
       if (from === to) return amount;
-      const fromRate = rates && rates[from];
-      const toRate = rates && rates[to];
-      if (!fromRate || !toRate) return NaN;
+      const fromRate = rates?.[from];
+      const toRate = rates?.[to];
+      if (!fromRate || !toRate) return Number.NaN;
       return (amount / fromRate) * toRate;
     }
 
@@ -202,16 +200,16 @@
       const dotIsThousands =
         sep === '.' && currencyCode ? Currencies.usesEuropeanDotThousands(currencyCode) : false;
       if (looksLikeThousands && (sep === ',' || dotIsThousands)) return intPart + decPart;
-      return intPart + '.' + decPart;
+      return `${intPart}.${decPart}`;
     }
 
     /** @param {string} rawStr @param {string | null} [currencyCode] */
     function parseNumber(rawStr, currencyCode = null) {
-      if (!rawStr || typeof rawStr !== 'string') return NaN;
+      if (!rawStr || typeof rawStr !== 'string') return Number.NaN;
       let clean = rawStr.replace(/[\u00A0\u202F\u2009]/g, ' ').trim();
-      clean = clean.replace(new RegExp('[,.][\\s' + DASHES + ']*$'), '').trim();
+      clean = clean.replace(new RegExp(`[,.][\\s${DASHES}]*$`), '').trim();
       clean = clean.replace(/^[^\d.,]+/, '').replace(/[^\d.,]+$/, '');
-      if (!clean || !/\d/.test(clean)) return NaN;
+      if (!clean || !/\d/.test(clean)) return Number.NaN;
 
       if (clean.includes(',') && clean.includes('.')) {
         const commaLast = clean.lastIndexOf(',') > clean.lastIndexOf('.');
@@ -219,8 +217,8 @@
       } else if (clean.includes(',') || clean.includes('.')) {
         clean = parseSingleSeparator(clean, currencyCode);
       }
-      const val = parseFloat(clean.replace(/\s+/g, ''));
-      return Number.isFinite(val) ? val : NaN;
+      const val = Number.parseFloat(clean.replace(/\s+/g, ''));
+      return Number.isFinite(val) ? val : Number.NaN;
     }
 
     // ---------- formatting ----------
@@ -264,7 +262,11 @@
         num = roundBy(num * 100, dir) / 100;
       }
       let str;
-      if (abbreviated) str = num.toFixed(2).replace(/\.00$/, '').replace(/(\.\d)0$/, '$1');
+      if (abbreviated)
+        str = num
+          .toFixed(2)
+          .replace(/\.00$/, '')
+          .replace(/(\.\d)0$/, '$1');
       else if (mode === '2') str = num.toFixed(2);
       else if (mode === '0' || mode === 'smart') str = num.toFixed(0);
       else str = Math.round(num * 100) / 100 === num ? String(num) : num.toFixed(2);
@@ -296,7 +298,7 @@
       if (body.dec) text += decimal + body.dec;
       text += body.suffix;
       const sym = Currencies.getSymbol(target);
-      return Currencies.isPrefixSymbol(target) ? sym + text : text + ' ' + sym;
+      return Currencies.isPrefixSymbol(target) ? sym + text : `${text} ${sym}`;
     }
 
     // ---------- token tables and regex compilation ----------
@@ -331,22 +333,21 @@
 
     /** @param {string} token */
     function tokenPattern(token) {
-      const startsLetter = new RegExp('^' + LETTER).test(token);
-      const endsLetter = new RegExp(LETTER + '$').test(token);
+      const startsLetter = new RegExp(`^${LETTER}`).test(token);
+      const endsLetter = new RegExp(`${LETTER}$`).test(token);
       return (
-        (startsLetter ? '(?<!' + LETTER + ')' : '') +
+        (startsLetter ? `(?<!${LETTER})` : '') +
         escapeRegex(token) +
-        (endsLetter ? '(?!' + LETTER + ')' : '')
+        (endsLetter ? `(?!${LETTER})` : '')
       );
     }
 
     /** @param {Map<string, string>} map */
     function buildMatcher(map) {
       const tokens = [...map.keys()].sort((a, b) => b.length - a.length);
-      const token = tokens.length ? '(?:' + tokens.map(tokenPattern).join('|') + ')' : '(?!)';
-      const mult = '(' + SP + '*(?:' + MULTIPLIER_PATTERN + ')(?!' + LETTER + '))?';
-      const source =
-        '(' + token + SP + '*)?(' + NUMBER_PATTERN + ')' + mult + '(' + SP + '*' + token + ')?';
+      const token = tokens.length ? `(?:${tokens.map(tokenPattern).join('|')})` : '(?!)';
+      const mult = `(${SP}*(?:${MULTIPLIER_PATTERN})(?!${LETTER}))?`;
+      const source = `(${token}${SP}*)?(${NUMBER_PATTERN})${mult}(${SP}*${token})?`;
       return { map, source };
     }
 
@@ -360,8 +361,7 @@
       const regex = new RegExp(matcher.source, 'gi');
       /** @type {Candidate[]} */
       const out = [];
-      let m;
-      while ((m = regex.exec(text)) !== null) {
+      for (let m = regex.exec(text); m !== null; m = regex.exec(text)) {
         if (m[0] === '') {
           regex.lastIndex++;
           continue;
@@ -415,8 +415,8 @@
         out[code] = /** @type {string[]} */ (keywords)
           .filter((k) => assumeDollar || !k.includes('$'))
           .map((k) => {
-            const start = new RegExp('^[' + edge + ']', 'i').test(k) ? '(?<![' + edge + '])' : '';
-            const end = new RegExp('[' + edge + ']$', 'i').test(k) ? '(?![' + edge + '])' : '';
+            const start = new RegExp(`^[${edge}]`, 'i').test(k) ? `(?<![${edge}])` : '';
+            const end = new RegExp(`[${edge}]$`, 'i').test(k) ? `(?![${edge}])` : '';
             return new RegExp(start + escapeRegex(k) + end);
           });
       }
@@ -426,8 +426,30 @@
     // ---------- evaluate (Quick Calculator and Live Sandbox) ----------
 
     /**
+     * @typedef {{
+     *   ok: true,
+     *   amount: number,
+     *   from: string,
+     *   to: string,
+     *   fromSymbol: string,
+     *   toSymbol: string,
+     *   converted: number,
+     *   formatted: string,
+     *   directionLabel: string,
+     *   filteredByMinimum: boolean,
+     *   preview: string
+     * } | {
+     *   ok: false,
+     *   reason: string,
+     *   from?: string,
+     *   to?: string
+     * }} EvaluationResult
+     */
+
+    /**
      * @param {Candidate} cand @param {string} source @param {string} text
      * @param {boolean} ignore @param {boolean} swapped @param {Record<string, any>} env
+     * @returns {EvaluationResult}
      */
     function finishEvaluation(cand, source, text, ignore, swapped, env) {
       const amount = parseNumber(cand.numberText, source) * parseMultiplier(cand.multiplier);
@@ -438,7 +460,7 @@
       if (!Number.isFinite(converted)) return { ok: false, reason: 'no_rate', from, to };
       const formatted = formatCurrency(converted, to, env.settings);
       const filteredByMinimum = !ignore && amount < env.settings.minimumAmount;
-      let preview = text + ' (' + formatted + ')';
+      let preview = `${text} (${formatted})`;
       if (filteredByMinimum) preview = text;
       else if (env.settings.displayMode === 'replace') preview = formatted;
       return {
@@ -450,7 +472,7 @@
         toSymbol: Currencies.getSymbol(to),
         converted,
         formatted,
-        directionLabel: from + ' \u2192 ' + to,
+        directionLabel: `${from} \u2192 ${to}`,
         filteredByMinimum,
         preview
       };
@@ -460,6 +482,7 @@
      * @param {string} input
      * @param {{ ignoreEnabledFilter?: boolean, swapped?: boolean }} opts
      * @param {Record<string, any>} env
+     * @returns {EvaluationResult}
      */
     function evaluateInput(input, opts, env) {
       const text = typeof input === 'string' ? input.trim() : '';
@@ -501,8 +524,10 @@
       const scanMatcher = buildMatcher(scanMap);
       /** @type {ReturnType<typeof buildMatcher> | null} */
       let fullMatcher = null;
-      const getFullMatcher = () =>
-        fullMatcher || (fullMatcher = buildMatcher(buildTokenMap(settings, true)));
+      const getFullMatcher = () => {
+        if (!fullMatcher) fullMatcher = buildMatcher(buildTokenMap(settings, true));
+        return fullMatcher;
+      };
       const headerMatchers = buildHeaderMatchers(isEnabled, Boolean(settings.assumeDollarIsUSD));
 
       /** @param {string} raw @param {Map<string, string>} map */
@@ -524,7 +549,7 @@
       function resolveToken(token, ctx) {
         if (typeof token !== 'string') return null;
         const found = lookup(token, scanMap);
-        if (!found || hardwareBlocks(found.code, ctx && ctx.textAfter)) return null;
+        if (!found || hardwareBlocks(found.code, ctx?.textAfter)) return null;
         return found;
       }
 
@@ -535,7 +560,7 @@
         const order = ['RUB', ...Object.keys(headerMatchers).filter((c) => c !== 'RUB')];
         for (const code of order) {
           const patterns = headerMatchers[code];
-          if (patterns && patterns.some((re) => re.test(upper))) return code;
+          if (patterns?.some((re) => re.test(upper))) return code;
         }
         return null;
       }
@@ -580,9 +605,11 @@
         if (before.trim() !== '' && !STOP_WORDS.test(before)) return null;
         if (text.slice(cand.end).trim() !== '') return null;
         const sib = ctx.siblingBefore ? safeCall(ctx.siblingBefore) : null;
-        if (sib && isEnabled(sib.code)) return buildMatch(cand, sib.code, 'sibling', text, sib.symbol);
+        if (sib && isEnabled(sib.code))
+          return buildMatch(cand, sib.code, 'sibling', text, sib.symbol);
         const tableCode = ctx.tableCurrency ? safeCall(ctx.tableCurrency) : null;
-        if (tableCode && isEnabled(tableCode)) return buildMatch(cand, tableCode, 'table', text, '');
+        if (tableCode && isEnabled(tableCode))
+          return buildMatch(cand, tableCode, 'table', text, '');
         return null;
       }
 
@@ -605,8 +632,8 @@
         const dSep = settings.decimalSeparator || (settings.language === 'en' ? '.' : ',');
         const localized = (rate >= 1 ? rate.toFixed(2) : rate.toFixed(4)).replace('.', dSep);
         const sym = Currencies.getSymbol(to);
-        const shown = Currencies.isPrefixSymbol(to) ? sym + localized : localized + ' ' + sym;
-        return original + ' (' + shown + ')';
+        const shown = Currencies.isPrefixSymbol(to) ? sym + localized : `${localized} ${sym}`;
+        return `${original} (${shown})`;
       }
 
       /** @param {string} input @param {{ ignoreEnabledFilter?: boolean, swapped?: boolean }} [opts] */

@@ -1,619 +1,660 @@
-document.addEventListener('DOMContentLoaded', async () => {
-  // Elements
-  const themeSelect = document.getElementById('theme');
-  const langSelect = document.getElementById('language');
-  const targetCurrencySelect = document.getElementById('targetCurrency');
-  const modeAppendRadio = document.getElementById('modeAppend');
-  const modeReplaceRadio = document.getElementById('modeReplace');
-  const radioCardAppend = document.getElementById('radioCardAppend');
-  const radioCardReplace = document.getElementById('radioCardReplace');
-  const assumeDollarCheckbox = document.getElementById('assumeDollarIsUSD');
-
-  const roundingSelect = document.getElementById('rounding');
-  const roundingDirectionSelect = document.getElementById('roundingDirection');
-  const smartOptionsRow = document.getElementById('smartOptionsRow');
-  const smartThresholdSelect = document.getElementById('smartThreshold');
-  const smartStyleSelect = document.getElementById('smartStyle');
-  const thousandSeparatorSelect = document.getElementById('thousandSeparator');
-  const decimalSeparatorSelect = document.getElementById('decimalSeparator');
-
-  const newDomainInput = document.getElementById('newDomainInput');
-  const addDomainBtn = document.getElementById('addDomainBtn');
-  const domainChipsContainer = document.getElementById('domainChipsContainer');
-  const customList = document.getElementById('customCurrenciesList');
-  const addCurrencyBtn = document.getElementById('addCurrencyBtn');
-  const appIdInput = document.getElementById('appId');
-  const refreshIntervalSelect = document.getElementById('refreshInterval');
-
-  // Source Currencies Elements
-  const sourceCurrenciesChipsContainer = document.getElementById('sourceCurrenciesChipsContainer');
-  const sourceCurrenciesSelect = document.getElementById('sourceCurrenciesSelect');
-  const manualCurrencyInput = document.getElementById('manualCurrencyInput');
-  const addSourceCurrencyBtn = document.getElementById('addSourceCurrencyBtn');
-  const presetPopularBtn = document.getElementById('presetPopularBtn');
-  const presetAllBtn = document.getElementById('presetAllBtn');
-  const presetClearBtn = document.getElementById('presetClearBtn');
-
-  // Live Sandbox Elements
-  const liveTestInput = document.getElementById('liveTestInput');
-  const livePriceSpan = document.getElementById('livePriceSpan');
-  const livePreviewSrc = document.getElementById('livePreviewSrc');
-  const livePreviewTarget = document.getElementById('livePreviewTarget');
-
-  // Autosave Status Pill
-  const saveIndicator = document.getElementById('optionsSaveIndicator');
-  const saveStatusText = document.getElementById('saveStatusText');
-
-  let currentSettings = await CurrencyStorage.getSettings();
-  let ratesData = await CurrencyStorage.getRates();
-
-  function applyUI(lang, theme) {
-    CurrencyI18n.applyTheme(theme || currentSettings.theme || 'system');
-    CurrencyI18n.applyI18n(lang || currentSettings.language || 'ru');
+// @ts-check
+/**
+ * CurrencyExt.options - Options page UI controller owning WAI-ARIA tabs,
+ * source-currency chips (Reset vs Clear), Scanner & Filtering controls,
+ * masked local-only appId secret, Live Sandbox, and error-safe autosave.
+ */
+((root, factory) => {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) {
+    module.exports = api;
   }
+  if (!root.CurrencyExt) root.CurrencyExt = {};
+  const ns = /** @type {Record<string, any>} */ (root.CurrencyExt);
+  ns.options = api;
 
-  // Tab Navigation
-  const tabBtns = document.querySelectorAll('.tab-btn');
-  const tabPanels = document.querySelectorAll('.tab-panel');
+  const isBrowserExtensionPage =
+    typeof document !== 'undefined' &&
+    typeof chrome !== 'undefined' &&
+    Boolean(chrome.runtime && chrome.storage) &&
+    !(typeof module === 'object' && module.exports);
 
-  function switchOptionsTab(targetTab) {
-    if (!targetTab) return;
-    if (targetTab === 'advanced') targetTab = 'sites';
-
-    tabBtns.forEach(b => {
-      const isActive = b.dataset.tab === targetTab;
-      b.classList.toggle('active', isActive);
-      b.setAttribute('aria-selected', isActive ? 'true' : 'false');
-    });
-
-    tabPanels.forEach(panel => {
-      const isActive = panel.id === `panel-${targetTab}`;
-      panel.classList.toggle('active', isActive);
-    });
-  }
-
-  tabBtns.forEach(btn => {
-    btn.addEventListener('click', () => {
-      const targetTab = btn.dataset.tab;
-      switchOptionsTab(targetTab);
-      window.location.hash = targetTab;
-    });
-  });
-
-  async function checkInitialTab() {
-    let tab = window.location.hash.replace('#', '').trim();
-    if (!tab) {
-      try {
-        const stored = await chrome.storage.local.get(['targetOptionsTab']);
-        if (stored && stored.targetOptionsTab) {
-          tab = stored.targetOptionsTab;
-          await chrome.storage.local.remove(['targetOptionsTab']);
-        }
-      } catch (e) {}
-    }
-    if (tab) {
-      switchOptionsTab(tab);
-    }
-  }
-
-  checkInitialTab();
-
-  window.addEventListener('hashchange', () => {
-    const tab = window.location.hash.replace('#', '').trim();
-    if (tab) switchOptionsTab(tab);
-  });
-
-  // Radio Cards Active State Handler
-  function updateRadioCards() {
-    if (modeAppendRadio.checked) {
-      radioCardAppend.classList.add('active');
-      radioCardReplace.classList.remove('active');
+  if (isBrowserExtensionPage) {
+    const boot = () => {
+      api
+        .initOptions({
+          document,
+          window,
+          storage: ns.storage,
+          converter: ns.converter,
+          i18n: ns.i18n,
+          currencies: ns.currencies,
+          runtime: chrome.runtime
+        })
+        .catch((err) => console.warn('[Options] init failed:', err));
+    };
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', boot, { once: true });
     } else {
-      radioCardAppend.classList.remove('active');
-      radioCardReplace.classList.add('active');
+      boot();
     }
   }
+})(/** @type {any} */ (typeof globalThis !== 'undefined' ? globalThis : this), () => {
+  const SVG_NS = 'http://www.w3.org/2000/svg';
 
-  [modeAppendRadio, modeReplaceRadio].forEach(radio => {
-    radio.addEventListener('change', () => {
-      updateRadioCards();
-      triggerAutoSave();
-      updateLiveSandbox();
-    });
-  });
-
-  // Domain Chip Manager
-  function addDomainChip(rawDomain) {
-    if (!rawDomain) return;
-    const domain = rawDomain.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/^www\./, '');
-    if (!domain) return;
-
-    // Check duplicates
-    const existing = Array.from(domainChipsContainer.querySelectorAll('.chip span')).map(s => s.textContent);
-    if (existing.includes(domain)) return;
-
-    const chip = document.createElement('span');
-    chip.className = 'chip font-mono';
-
-    const textSpan = document.createElement('span');
-    textSpan.textContent = domain;
-
-    const removeBtn = document.createElement('button');
-    removeBtn.type = 'button';
-    removeBtn.className = 'chip-remove';
-    removeBtn.setAttribute('aria-label', `Remove ${domain}`);
-    removeBtn.innerHTML = '&times;';
-
-    removeBtn.addEventListener('click', () => {
-      chip.remove();
-      triggerAutoSave();
-    });
-
-    chip.appendChild(textSpan);
-    chip.appendChild(removeBtn);
-    domainChipsContainer.appendChild(chip);
+  /** @param {any} doc */
+  function clearChildren(doc) {
+    while (doc?.firstChild) doc.removeChild(doc.firstChild);
   }
 
-  function getDomainsFromChips() {
-    return Array.from(domainChipsContainer.querySelectorAll('.chip span:first-child')).map(s => s.textContent.trim()).filter(Boolean);
+  /** @param {any} doc */
+  function createCloseIcon(doc) {
+    const svg = doc.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('width', '15');
+    svg.setAttribute('height', '15');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '2');
+    svg.setAttribute('aria-hidden', 'true');
+    const path = doc.createElementNS(SVG_NS, 'path');
+    path.setAttribute('d', 'M18 6 6 18M6 6l12 12');
+    svg.appendChild(path);
+    return svg;
   }
 
-  addDomainBtn.addEventListener('click', () => {
-    addDomainChip(newDomainInput.value);
-    newDomainInput.value = '';
-    triggerAutoSave();
-  });
+  /**
+   * @param {{
+   *   document: any,
+   *   window: any,
+   *   storage: any,
+   *   converter: any,
+   *   i18n: any,
+   *   currencies: any,
+   *   runtime: any,
+   *   saveDebounceMs?: number
+   * }} deps
+   */
+  async function initOptions(deps) {
+    const { document, window, storage, converter, i18n, currencies, runtime } = deps;
+    const debounceMs = Number.isFinite(deps.saveDebounceMs) ? Number(deps.saveDebounceMs) : 300;
 
-  newDomainInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      addDomainChip(newDomainInput.value);
-      newDomainInput.value = '';
-      triggerAutoSave();
+    const brandBadge = document.getElementById('optionsBrandBadge');
+    const themeSelect = document.getElementById('theme');
+    const langSelect = document.getElementById('language');
+    const targetCurrencySelect = document.getElementById('targetCurrency');
+    const modeAppendRadio = document.getElementById('modeAppend');
+    const modeReplaceRadio = document.getElementById('modeReplace');
+    const radioCardAppend = document.getElementById('radioCardAppend');
+    const radioCardReplace = document.getElementById('radioCardReplace');
+    const assumeDollarCheckbox = document.getElementById('assumeDollarIsUSD');
+
+    const roundingSelect = document.getElementById('rounding');
+    const roundingDirectionSelect = document.getElementById('roundingDirection');
+    const smartOptionsRow = document.getElementById('smartOptionsRow');
+    const smartThresholdSelect = document.getElementById('smartThreshold');
+    const smartStyleSelect = document.getElementById('smartStyle');
+    const thousandSeparatorSelect = document.getElementById('thousandSeparator');
+    const decimalSeparatorSelect = document.getElementById('decimalSeparator');
+
+    const minimumAmountInput = document.getElementById('minimumAmount');
+    const throttleMsSelect = document.getElementById('throttleMs');
+    const newDomainInput = document.getElementById('newDomainInput');
+    const addDomainBtn = document.getElementById('addDomainBtn');
+    const domainChipsContainer = document.getElementById('domainChipsContainer');
+    const customList = document.getElementById('customCurrenciesList');
+    const addCurrencyBtn = document.getElementById('addCurrencyBtn');
+    const appIdInput = document.getElementById('appId');
+    const toggleAppIdBtn = document.getElementById('toggleAppIdBtn');
+    const refreshIntervalSelect = document.getElementById('refreshInterval');
+
+    const sourceChipsContainer = document.getElementById('sourceCurrenciesChipsContainer');
+    const sourceCurrenciesSelect = document.getElementById('sourceCurrenciesSelect');
+    const manualCurrencyInput = document.getElementById('manualCurrencyInput');
+    const addSourceCurrencyBtn = document.getElementById('addSourceCurrencyBtn');
+    const presetPopularBtn = document.getElementById('presetPopularBtn');
+    const presetResetBtn = document.getElementById('presetResetBtn');
+    const presetAllBtn = document.getElementById('presetAllBtn');
+    const presetClearBtn = document.getElementById('presetClearBtn');
+
+    const liveTestInput = document.getElementById('liveTestInput');
+    const livePriceSpan = document.getElementById('livePriceSpan');
+    const livePreviewSrc = document.getElementById('livePreviewSrc');
+    const livePreviewTarget = document.getElementById('livePreviewTarget');
+
+    const saveIndicator = document.getElementById('optionsSaveIndicator');
+    const saveStatusText = document.getElementById('saveStatusText');
+    const tabList = document.querySelector('[role="tablist"]');
+    const tabBtns = Array.from(document.querySelectorAll('.tab-btn'));
+    const tabPanels = Array.from(document.querySelectorAll('.tab-panel'));
+
+    let [currentSettings, ratesData, initialAppId] = await Promise.all([
+      storage.getSettings(),
+      storage.getRates(),
+      storage.getAppId()
+    ]);
+
+    let lastSavedAppId = String(initialAppId || '').trim();
+    let lastSavedInterval = Number(currentSettings.refreshInterval) || 60;
+    /** @type {string[]} */
+    let enabledCurrenciesList = [];
+    /** @type {any} */
+    let autoSaveTimer = null;
+
+    const activeLang = () => langSelect.value || currentSettings.language || 'ru';
+
+    /** @param {'saved' | 'saving' | 'error'} state */
+    function setSaveState(state) {
+      const key = state === 'saving' ? 'saving' : state === 'error' ? 'saveFailed' : 'autosaved';
+      saveIndicator.dataset.state = state;
+      saveIndicator.setAttribute('data-state', state);
+      saveStatusText.textContent = i18n.t(activeLang(), key);
     }
-  });
 
-  // Custom Currencies List
-  function renderCustomCurrencyRow(code = '', symbol = '') {
-    const row = document.createElement('div');
-    row.className = 'currency-row';
+    /** @param {string} rawTab @param {boolean} [moveFocus] */
+    function switchTab(rawTab, moveFocus = false) {
+      const normalized = rawTab === 'advanced' ? 'sites' : rawTab;
+      if (!tabBtns.some((b) => b.getAttribute('data-tab') === normalized)) return;
 
-    const codeInput = document.createElement('input');
-    codeInput.type = 'text';
-    codeInput.className = 'curr-code font-mono';
-    codeInput.value = code;
-    codeInput.placeholder = CurrencyI18n.getTranslation(currentSettings.language, 'codePlaceholder') || 'USD';
-    codeInput.autocomplete = 'off';
-
-    const symbolInput = document.createElement('input');
-    symbolInput.type = 'text';
-    symbolInput.className = 'curr-sym font-mono';
-    symbolInput.value = symbol;
-    symbolInput.placeholder = CurrencyI18n.getTranslation(currentSettings.language, 'symPlaceholder') || '$';
-    symbolInput.autocomplete = 'off';
-
-    const removeBtn = document.createElement('button');
-    removeBtn.type = 'button';
-    removeBtn.className = 'btn-remove-curr';
-    removeBtn.innerHTML = `
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-        <path d="M18 6 6 18M6 6l12 12"/>
-      </svg>
-    `;
-
-    removeBtn.addEventListener('click', () => {
-      row.remove();
-      triggerAutoSave();
-      updateLiveSandbox();
-    });
-
-    codeInput.addEventListener('input', () => {
-      triggerAutoSave();
-      updateLiveSandbox();
-    });
-
-    symbolInput.addEventListener('input', () => {
-      triggerAutoSave();
-      updateLiveSandbox();
-    });
-
-    row.append(codeInput, symbolInput, removeBtn);
-    customList.appendChild(row);
-  }
-
-  addCurrencyBtn.addEventListener('click', () => {
-    renderCustomCurrencyRow();
-    const lastRow = customList.lastElementChild;
-    lastRow?.querySelector('.curr-code')?.focus();
-    triggerAutoSave();
-  });
-
-  function getCustomCurrenciesFromUI() {
-    const rows = customList.querySelectorAll('.currency-row');
-    const list = [];
-    rows.forEach(row => {
-      const code = row.querySelector('.curr-code').value.trim().toUpperCase();
-      const symbol = row.querySelector('.curr-sym').value.trim();
-      if (code && symbol) {
-        list.push({ code, symbol });
+      for (const btn of tabBtns) {
+        const isActive = btn.getAttribute('data-tab') === normalized;
+        btn.classList.toggle('active', isActive);
+        btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+        btn.setAttribute('tabindex', isActive ? '0' : '-1');
+        if (isActive && moveFocus && typeof btn.focus === 'function') btn.focus();
       }
-    });
-    return list;
-  }
-
-  function updateSmartVisibility() {
-    if (smartOptionsRow) {
-      smartOptionsRow.style.display = roundingSelect.value === 'smart' ? 'grid' : 'none';
+      for (const panel of tabPanels) {
+        const isActive = panel.id === `panel-${normalized}`;
+        panel.classList.toggle('active', isActive);
+        panel.hidden = !isActive;
+      }
     }
-  }
 
-  // Number Separator Conflict Prevention
-  thousandSeparatorSelect.addEventListener('change', () => {
-    if (thousandSeparatorSelect.value === '.' && decimalSeparatorSelect.value === '.') {
-      decimalSeparatorSelect.value = ',';
-    } else if (thousandSeparatorSelect.value === ',' && decimalSeparatorSelect.value === ',') {
-      decimalSeparatorSelect.value = '.';
+    function setupTabs() {
+      for (const btn of tabBtns) {
+        btn.addEventListener('click', () => {
+          const tab = btn.getAttribute('data-tab') || 'general';
+          switchTab(tab, false);
+          if (window.location) window.location.hash = tab;
+        });
+      }
+      if (tabList) {
+        tabList.addEventListener('keydown', (/** @type {any} */ e) => {
+          const keys = ['ArrowRight', 'ArrowLeft', 'Home', 'End'];
+          if (!keys.includes(e.key)) return;
+          e.preventDefault();
+          const currentIdx = Math.max(
+            0,
+            tabBtns.findIndex((b) => b.getAttribute('aria-selected') === 'true')
+          );
+          let nextIdx = currentIdx;
+          if (e.key === 'ArrowRight') nextIdx = (currentIdx + 1) % tabBtns.length;
+          else if (e.key === 'ArrowLeft')
+            nextIdx = (currentIdx - 1 + tabBtns.length) % tabBtns.length;
+          else if (e.key === 'Home') nextIdx = 0;
+          else if (e.key === 'End') nextIdx = tabBtns.length - 1;
+
+          const nextTab = tabBtns[nextIdx].getAttribute('data-tab') || 'general';
+          switchTab(nextTab, true);
+          if (window.location) window.location.hash = nextTab;
+        });
+      }
+      window.addEventListener('hashchange', () => {
+        const hashTab = String(window.location.hash || '')
+          .replace('#', '')
+          .trim();
+        if (hashTab) switchTab(hashTab, false);
+      });
     }
-    triggerAutoSave();
-    updateLiveSandbox();
-  });
 
-  decimalSeparatorSelect.addEventListener('change', () => {
-    if (decimalSeparatorSelect.value === '.' && thousandSeparatorSelect.value === '.') {
-      thousandSeparatorSelect.value = ',';
-    } else if (decimalSeparatorSelect.value === ',' && thousandSeparatorSelect.value === ',') {
-      thousandSeparatorSelect.value = '.';
+    function syncBrandAndVisibility() {
+      if (brandBadge) {
+        brandBadge.textContent = currencies.getSymbol(targetCurrencySelect.value || 'RUB');
+      }
+      radioCardAppend.classList.toggle('active', Boolean(modeAppendRadio.checked));
+      radioCardReplace.classList.toggle('active', !modeAppendRadio.checked);
+      if (smartOptionsRow) {
+        smartOptionsRow.style.display = roundingSelect.value === 'smart' ? 'grid' : 'none';
+      }
     }
-    triggerAutoSave();
-    updateLiveSandbox();
-  });
 
-  // Source Currencies Manager
-  let enabledCurrenciesList = [];
-
-  const ALL_BASE_CURRENCIES = [
-    { code: "USD", name: "Доллар" },
-    { code: "EUR", name: "Евро" },
-    { code: "GBP", name: "Фунт" },
-    { code: "CNY", name: "Юань" },
-    { code: "KZT", name: "Тенге" },
-    { code: "BYN", name: "Рубль" },
-    { code: "TRY", name: "Лира" },
-    { code: "GEL", name: "Лари" },
-    { code: "PLN", name: "Злотый" },
-    { code: "CZK", name: "Крона" },
-    { code: "JPY", name: "Иена" },
-    { code: "CAD", name: "Доллар" },
-    { code: "AUD", name: "Доллар" },
-    { code: "CHF", name: "Франк" },
-    { code: "UAH", name: "Гривна" },
-    { code: "SEK", name: "Крона" },
-    { code: "NOK", name: "Крона" },
-    { code: "DKK", name: "Крона" },
-    { code: "THB", name: "Бат" },
-    { code: "KRW", name: "Вона" },
-    { code: "AED", name: "Дирхам" },
-    { code: "SAR", name: "Риял" },
-    { code: "ILS", name: "Шекель" },
-    { code: "INR", name: "Рупия" },
-    { code: "BRL", name: "Реал" }
-  ];
-
-  function getCurrencyDisplayName(code) {
-    return code;
-  }
-
-  function updateSourceCurrenciesDropdown() {
-    if (!sourceCurrenciesSelect) return;
-    const currentLang = langSelect?.value || currentSettings.language || 'ru';
-    const placeholder = CurrencyI18n.getTranslation(currentLang, 'addCurrencyPlaceholder') || '+ Выбрать валюту...';
-    sourceCurrenciesSelect.innerHTML = `<option value="">${placeholder}</option>`;
-
-    const unadded = ALL_BASE_CURRENCIES.filter(item => !enabledCurrenciesList.includes(item.code));
-    for (const item of unadded) {
-      const opt = document.createElement('option');
-      opt.value = item.code;
-      opt.textContent = `${item.code} · ${item.name}`;
-      sourceCurrenciesSelect.appendChild(opt);
+    function getDomainsFromChips() {
+      return Array.from(domainChipsContainer.querySelectorAll('.chip'))
+        .map((chip) => chip.getAttribute('data-domain') || '')
+        .filter(Boolean);
     }
-  }
 
-  function renderSourceCurrencyChips() {
-    if (!sourceCurrenciesChipsContainer) return;
-    sourceCurrenciesChipsContainer.innerHTML = '';
-    for (const code of enabledCurrenciesList) {
+    /** @param {string} rawDomain */
+    function addDomainChip(rawDomain) {
+      const domain = storage.normalizeDomain(rawDomain);
+      if (!domain || getDomainsFromChips().includes(domain)) return false;
+
       const chip = document.createElement('span');
       chip.className = 'chip font-mono';
-      chip.dataset.currencyCode = code;
+      chip.setAttribute('data-domain', domain);
 
-      const textSpan = document.createElement('span');
-      textSpan.textContent = getCurrencyDisplayName(code);
+      const label = document.createElement('span');
+      label.textContent = domain;
 
       const removeBtn = document.createElement('button');
       removeBtn.type = 'button';
       removeBtn.className = 'chip-remove';
-      removeBtn.setAttribute('aria-label', `Remove ${code}`);
-      removeBtn.innerHTML = '&times;';
-
+      removeBtn.setAttribute(
+        'aria-label',
+        i18n.t(activeLang(), 'removeItemAria', { item: domain })
+      );
+      removeBtn.textContent = '\u00D7';
       removeBtn.addEventListener('click', () => {
-        enabledCurrenciesList = enabledCurrenciesList.filter(c => c !== code);
-        renderSourceCurrencyChips();
+        chip.remove();
+        triggerAutoSave();
+      });
+
+      chip.append(label, removeBtn);
+      domainChipsContainer.appendChild(chip);
+      return true;
+    }
+
+    function getCustomCurrenciesFromUI() {
+      /** @type {Array<{ code: string, symbol: string }>} */
+      const list = [];
+      for (const row of Array.from(customList.querySelectorAll('.currency-row'))) {
+        const code = currencies.normalizeCurrencyCode(row.querySelector('.curr-code').value);
+        const symbol = String(row.querySelector('.curr-sym').value || '').trim();
+        if (code && symbol) list.push({ code, symbol });
+      }
+      return list;
+    }
+
+    /** @param {string} [code] @param {string} [symbol] */
+    function renderCustomCurrencyRow(code = '', symbol = '') {
+      const row = document.createElement('div');
+      row.className = 'currency-row';
+
+      const codeInput = document.createElement('input');
+      codeInput.type = 'text';
+      codeInput.className = 'curr-code font-mono';
+      codeInput.value = code;
+      codeInput.maxLength = 5;
+      codeInput.placeholder = i18n.t(activeLang(), 'codePlaceholder');
+      codeInput.setAttribute('aria-label', i18n.t(activeLang(), 'codePlaceholder'));
+      codeInput.autocomplete = 'off';
+
+      const symbolInput = document.createElement('input');
+      symbolInput.type = 'text';
+      symbolInput.className = 'curr-sym font-mono';
+      symbolInput.value = symbol;
+      symbolInput.placeholder = i18n.t(activeLang(), 'symPlaceholder');
+      symbolInput.setAttribute('aria-label', i18n.t(activeLang(), 'symPlaceholder'));
+      symbolInput.autocomplete = 'off';
+
+      const removeBtn = document.createElement('button');
+      removeBtn.type = 'button';
+      removeBtn.className = 'btn-remove-curr';
+      removeBtn.setAttribute(
+        'aria-label',
+        i18n.t(activeLang(), 'removeItemAria', { item: code || 'currency' })
+      );
+      removeBtn.appendChild(createCloseIcon(document));
+
+      const onEdit = () => {
         triggerAutoSave();
         updateLiveSandbox();
+      };
+      removeBtn.addEventListener('click', () => {
+        row.remove();
+        onEdit();
       });
+      codeInput.addEventListener('input', onEdit);
+      symbolInput.addEventListener('input', onEdit);
 
-      chip.appendChild(textSpan);
-      chip.appendChild(removeBtn);
-      sourceCurrenciesChipsContainer.appendChild(chip);
+      row.append(codeInput, symbolInput, removeBtn);
+      customList.appendChild(row);
     }
-    updateSourceCurrenciesDropdown();
-  }
 
-  function addSourceCurrency(rawCode) {
-    if (!rawCode) return;
-    const code = rawCode.trim().toUpperCase();
-    if (!code || code.length < 2 || code.length > 5) return;
-    if (enabledCurrenciesList.includes(code)) return;
+    function updateSourceCurrenciesDropdown() {
+      const lang = activeLang();
+      clearChildren(sourceCurrenciesSelect);
 
-    enabledCurrenciesList.push(code);
-    renderSourceCurrencyChips();
-    triggerAutoSave();
-    updateLiveSandbox();
-  }
+      const placeholderOpt = document.createElement('option');
+      placeholderOpt.setAttribute('value', '');
+      placeholderOpt.value = '';
+      placeholderOpt.textContent = i18n.t(lang, 'addCurrencyPlaceholder');
+      sourceCurrenciesSelect.appendChild(placeholderOpt);
 
-  if (sourceCurrenciesSelect) {
-    sourceCurrenciesSelect.addEventListener('change', () => {
-      const val = sourceCurrenciesSelect.value;
-      if (val) {
-        addSourceCurrency(val);
-        sourceCurrenciesSelect.value = '';
+      for (const item of currencies.listSelectableCurrencies(lang)) {
+        if (enabledCurrenciesList.includes(item.code)) continue;
+        const opt = document.createElement('option');
+        opt.setAttribute('value', item.code);
+        opt.value = item.code;
+        opt.textContent = item.label;
+        sourceCurrenciesSelect.appendChild(opt);
       }
-    });
-  }
+      i18n.setSelectValue(sourceCurrenciesSelect, '');
+    }
 
-  if (addSourceCurrencyBtn) {
-    addSourceCurrencyBtn.addEventListener('click', () => {
-      addSourceCurrency(manualCurrencyInput.value);
-      manualCurrencyInput.value = '';
-    });
-  }
+    function renderSourceCurrencyChips() {
+      clearChildren(sourceChipsContainer);
+      for (const code of enabledCurrenciesList) {
+        const chip = document.createElement('span');
+        chip.className = 'chip font-mono';
+        chip.setAttribute('data-currency-code', code);
 
-  if (manualCurrencyInput) {
-    manualCurrencyInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        addSourceCurrency(manualCurrencyInput.value);
-        manualCurrencyInput.value = '';
+        const textSpan = document.createElement('span');
+        textSpan.textContent = code;
+
+        const removeBtn = document.createElement('button');
+        removeBtn.type = 'button';
+        removeBtn.className = 'chip-remove';
+        removeBtn.setAttribute(
+          'aria-label',
+          i18n.t(activeLang(), 'removeItemAria', { item: code })
+        );
+        removeBtn.textContent = '\u00D7';
+        removeBtn.addEventListener('click', () => {
+          enabledCurrenciesList = enabledCurrenciesList.filter((c) => c !== code);
+          renderSourceCurrencyChips();
+          triggerAutoSave();
+          updateLiveSandbox();
+        });
+
+        chip.append(textSpan, removeBtn);
+        sourceChipsContainer.appendChild(chip);
       }
-    });
-  }
+      updateSourceCurrenciesDropdown();
+    }
 
-  if (presetPopularBtn) {
-    presetPopularBtn.addEventListener('click', () => {
-      enabledCurrenciesList = ["USD", "EUR", "GBP", "CNY"];
+    /** @param {string} rawCode */
+    function addSourceCurrency(rawCode) {
+      const code = currencies.normalizeCurrencyCode(rawCode);
+      if (!code || enabledCurrenciesList.includes(code)) return;
+      enabledCurrenciesList = [...enabledCurrenciesList, code];
       renderSourceCurrencyChips();
       triggerAutoSave();
       updateLiveSandbox();
-    });
-  }
-
-  if (presetAllBtn) {
-    presetAllBtn.addEventListener('click', () => {
-      const allSet = new Set([
-        ...CurrencyStorage.DEFAULT_ENABLED_CURRENCIES,
-        ...Object.values(CurrencyEngine.DEFAULT_SYMBOL_MAP)
-      ]);
-      enabledCurrenciesList = Array.from(allSet);
-      renderSourceCurrencyChips();
-      triggerAutoSave();
-      updateLiveSandbox();
-    });
-  }
-
-  if (presetClearBtn) {
-    presetClearBtn.addEventListener('click', () => {
-      enabledCurrenciesList = [];
-      renderSourceCurrencyChips();
-      triggerAutoSave();
-      updateLiveSandbox();
-    });
-  }
-
-  // Live Sandbox Simulation
-  function updateLiveSandbox() {
-    const testVal = (liveTestInput.value || '').trim();
-    if (!testVal) {
-      livePriceSpan.textContent = '—';
-      livePreviewSrc.textContent = '—';
-      livePreviewTarget.textContent = '—';
-      return;
     }
 
-    const customCurrencies = getCustomCurrenciesFromUI();
-    const symbolMap = CurrencyEngine.buildSymbolMap(customCurrencies, enabledCurrenciesList);
-    const assumeDollar = assumeDollarCheckbox.checked;
-
-    const amount = CurrencyEngine.parseNumber(testVal);
-    const detected = CurrencyEngine.detectCurrency(testVal, testVal, symbolMap, assumeDollar);
-
-    if (isNaN(amount)) {
-      livePriceSpan.textContent = `${testVal} (?)`;
-      livePreviewSrc.textContent = 'NaN';
-      livePreviewTarget.textContent = '—';
-      return;
-    }
-
-    const curr = detected || 'USD';
-    const targetCurr = targetCurrencySelect.value || 'RUB';
-    const converted = CurrencyEngine.convert(amount, curr, targetCurr, ratesData.rates);
-
-    livePreviewSrc.textContent = `${amount} ${curr}`;
-
-    if (!isNaN(converted)) {
-      const formatted = CurrencyEngine.formatCurrency(converted, targetCurr, {
-        rounding: roundingSelect.value,
-        roundingDirection: roundingDirectionSelect.value,
-        thousandSeparator: thousandSeparatorSelect.value,
-        decimalSeparator: decimalSeparatorSelect.value,
-        smartThreshold: parseInt(smartThresholdSelect.value, 10) || 100000,
-        smartStyle: smartStyleSelect.value,
-        language: langSelect.value
-      });
-
-      livePreviewTarget.textContent = formatted;
-
-      const isReplace = modeReplaceRadio.checked;
-      if (isReplace) {
-        livePriceSpan.textContent = formatted;
-      } else {
-        livePriceSpan.textContent = `${testVal} (${formatted})`;
-      }
-    } else {
-      livePreviewTarget.textContent = `? ${targetCurr}`;
-      livePriceSpan.textContent = `${testVal} → ? ${targetCurr}`;
-    }
-  }
-
-  liveTestInput.addEventListener('input', updateLiveSandbox);
-
-  // Autosave Engine
-  let autoSaveTimeout = null;
-
-  function setSaveIndicatorState(saving) {
-    const lang = langSelect.value || 'ru';
-    if (saving) {
-      saveIndicator.innerHTML = `
-        <svg class="save-icon-spinner" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-          <path d="M21 12a9 9 0 1 1-6.219-8.56"/>
-        </svg>
-        <span id="saveStatusText">${CurrencyI18n.getTranslation(lang, 'saving')}</span>
-      `;
-    } else {
-      saveIndicator.innerHTML = `
-        <svg class="save-icon-check" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M20 6 9 17l-5-5"/>
-        </svg>
-        <span id="saveStatusText">${CurrencyI18n.getTranslation(lang, 'autosaved')}</span>
-      `;
-    }
-  }
-
-  function triggerAutoSave() {
-    setSaveIndicatorState(true);
-    clearTimeout(autoSaveTimeout);
-
-    autoSaveTimeout = setTimeout(async () => {
-      const updatedSettings = {
-        theme: themeSelect.value,
-        language: langSelect.value,
-        appId: appIdInput.value.trim(),
-        targetCurrency: targetCurrencySelect.value,
+    function buildDraftSettings() {
+      const rawMin = Number.parseFloat(minimumAmountInput.value);
+      const minAmount = Number.isFinite(rawMin) && rawMin >= 0 ? rawMin : 0;
+      const throttle = Number.parseInt(throttleMsSelect.value, 10) || 150;
+      return {
+        theme: themeSelect.value || 'system',
+        language: activeLang(),
+        targetCurrency: targetCurrencySelect.value || 'RUB',
         displayMode: modeReplaceRadio.checked ? 'replace' : 'append',
-        rounding: roundingSelect.value,
-        roundingDirection: roundingDirectionSelect.value,
-        smartThreshold: parseInt(smartThresholdSelect.value, 10) || 100000,
-        smartStyle: smartStyleSelect.value,
-        thousandSeparator: thousandSeparatorSelect.value,
-        decimalSeparator: decimalSeparatorSelect.value,
-        refreshInterval: Math.max(5, parseInt(refreshIntervalSelect.value, 10) || 60),
-        assumeDollarIsUSD: assumeDollarCheckbox.checked,
+        rounding: roundingSelect.value || '0',
+        roundingDirection: roundingDirectionSelect.value || 'round',
+        smartThreshold: Number.parseInt(smartThresholdSelect.value, 10) || 100000,
+        smartStyle: smartStyleSelect.value || 'classic',
+        thousandSeparator: thousandSeparatorSelect.value ?? ' ',
+        decimalSeparator: decimalSeparatorSelect.value || ',',
+        minimumAmount: minAmount,
+        throttleMs: throttle,
+        refreshInterval: Math.max(5, Number.parseInt(refreshIntervalSelect.value, 10) || 60),
+        assumeDollarIsUSD: Boolean(assumeDollarCheckbox.checked),
         ignoredSites: getDomainsFromChips(),
         customCurrencies: getCustomCurrenciesFromUI(),
         enabledCurrencies: [...enabledCurrenciesList]
       };
+    }
 
-      await CurrencyStorage.saveSettings(updatedSettings);
-      currentSettings = { ...currentSettings, ...updatedSettings };
-
-      chrome.runtime.sendMessage({ action: "updateAlarm", interval: updatedSettings.refreshInterval });
-      if (updatedSettings.appId) {
-        chrome.runtime.sendMessage({ action: "refreshRates" });
+    function updateLiveSandbox() {
+      const rawText = String(liveTestInput.value || '').trim();
+      if (!rawText) {
+        livePriceSpan.textContent = '—';
+        livePreviewSrc.textContent = '—';
+        livePreviewTarget.textContent = '—';
+        return;
       }
 
-      setSaveIndicatorState(false);
-    }, 350);
-  }
+      const draft = buildDraftSettings();
+      const lang = draft.language;
+      const engine = converter.compile({ settings: draft, rates: ratesData.rates });
+      const res = engine.evaluate(rawText, { ignoreEnabledFilter: false });
 
-  // Populate UI values on init
-  function populateUI(settings) {
-    themeSelect.value = settings.theme || 'system';
-    langSelect.value = settings.language || 'ru';
-    targetCurrencySelect.value = settings.targetCurrency || 'RUB';
+      if (!res.ok) {
+        livePriceSpan.textContent = rawText;
+        livePriceSpan.classList.add('cur-conv-muted');
+        livePreviewTarget.textContent = '—';
+        if (res.reason === 'disabled_currency') {
+          livePreviewSrc.textContent = i18n.t(lang, 'sandboxDisabledCurrency', { code: res.from });
+        } else if (res.reason === 'no_currency') {
+          livePreviewSrc.textContent = i18n.t(lang, 'sandboxNoCurrency');
+        } else {
+          livePreviewSrc.textContent = i18n.t(lang, 'sandboxInvalidInput');
+        }
+        return;
+      }
 
-    if (settings.displayMode === 'replace') {
-      modeReplaceRadio.checked = true;
-    } else {
-      modeAppendRadio.checked = true;
-    }
-    updateRadioCards();
-
-    roundingSelect.value = settings.rounding || '0';
-    roundingDirectionSelect.value = settings.roundingDirection || 'round';
-    smartThresholdSelect.value = (settings.smartThreshold || 100000).toString();
-    smartStyleSelect.value = settings.smartStyle || 'classic';
-    thousandSeparatorSelect.value = settings.thousandSeparator !== undefined ? settings.thousandSeparator : ' ';
-    decimalSeparatorSelect.value = settings.decimalSeparator || ',';
-    assumeDollarCheckbox.checked = settings.assumeDollarIsUSD !== false;
-
-    appIdInput.value = settings.appId || '';
-    refreshIntervalSelect.value = (settings.refreshInterval || 60).toString();
-
-    applyUI(settings.language, settings.theme);
-    updateSmartVisibility();
-
-    // Populate Source Currency Chips
-    enabledCurrenciesList = Array.isArray(settings.enabledCurrencies)
-      ? [...settings.enabledCurrencies]
-      : [...CurrencyStorage.DEFAULT_ENABLED_CURRENCIES];
-    renderSourceCurrencyChips();
-
-    // Populate Domain Chips
-    domainChipsContainer.innerHTML = '';
-    if (Array.isArray(settings.ignoredSites)) {
-      settings.ignoredSites.forEach(d => addDomainChip(d));
+      livePriceSpan.textContent = res.preview;
+      livePriceSpan.classList.toggle('cur-conv-muted', Boolean(res.filteredByMinimum));
+      livePreviewSrc.textContent = `${res.amount} ${res.from}`;
+      livePreviewTarget.textContent = res.filteredByMinimum
+        ? i18n.t(lang, 'sandboxBelowMinimum', { min: draft.minimumAmount })
+        : res.formatted;
     }
 
-    // Populate Custom Currencies
-    customList.innerHTML = '';
-    if (Array.isArray(settings.customCurrencies)) {
-      settings.customCurrencies.forEach(c => renderCustomCurrencyRow(c.code, c.symbol));
+    function triggerAutoSave() {
+      setSaveState('saving');
+      if (autoSaveTimer) clearTimeout(autoSaveTimer);
+
+      autoSaveTimer = setTimeout(async () => {
+        try {
+          const draft = buildDraftSettings();
+          const nextAppId = String(appIdInput.value || '').trim();
+          const appIdChanged = nextAppId !== lastSavedAppId;
+          const intervalChanged = draft.refreshInterval !== lastSavedInterval;
+
+          await storage.saveSettings(draft);
+          if (appIdChanged) {
+            await storage.saveAppId(nextAppId);
+            lastSavedAppId = nextAppId;
+          }
+          currentSettings = { ...currentSettings, ...draft };
+
+          if (intervalChanged) {
+            lastSavedInterval = draft.refreshInterval;
+            runtime.sendMessage({ action: 'updateAlarm', interval: draft.refreshInterval });
+          }
+          if (appIdChanged) {
+            runtime.sendMessage({ action: 'refreshRates' });
+          }
+          setSaveState('saved');
+        } catch (err) {
+          console.warn('[Options] autosave failed:', err);
+          setSaveState('error');
+        }
+      }, debounceMs);
     }
 
-    updateLiveSandbox();
-  }
+    function syncAppIdToggleButton() {
+      const revealed = appIdInput.getAttribute('type') === 'text';
+      toggleAppIdBtn.setAttribute('aria-pressed', revealed ? 'true' : 'false');
+      toggleAppIdBtn.textContent = i18n.t(activeLang(), revealed ? 'hideAppId' : 'showAppId');
+    }
 
-  populateUI(currentSettings);
+    /** @param {Record<string, any>} settings */
+    function populateForm(settings) {
+      const lang = settings.language || 'ru';
+      i18n.applyTheme(settings.theme || 'system', document);
+      i18n.applyI18n(lang, document);
 
-  // Change Listeners for Autosave
-  themeSelect.addEventListener('change', (e) => {
-    CurrencyI18n.applyTheme(e.target.value);
-    triggerAutoSave();
-  });
+      i18n.setSelectValue(themeSelect, settings.theme || 'system');
+      i18n.setSelectValue(langSelect, lang);
+      i18n.populateTargetCurrencySelect(
+        targetCurrencySelect,
+        lang,
+        settings.targetCurrency || 'RUB'
+      );
 
-  langSelect.addEventListener('change', (e) => {
-    CurrencyI18n.applyI18n(e.target.value);
-    updateSourceCurrenciesDropdown();
-    triggerAutoSave();
-    updateLiveSandbox();
-  });
+      modeReplaceRadio.checked = settings.displayMode === 'replace';
+      modeAppendRadio.checked = settings.displayMode !== 'replace';
+      assumeDollarCheckbox.checked = settings.assumeDollarIsUSD !== false;
 
-  targetCurrencySelect.addEventListener('change', () => {
-    triggerAutoSave();
-    updateLiveSandbox();
-  });
+      i18n.setSelectValue(roundingSelect, settings.rounding || '0');
+      i18n.setSelectValue(roundingDirectionSelect, settings.roundingDirection || 'round');
+      i18n.setSelectValue(smartThresholdSelect, String(settings.smartThreshold || 100000));
+      i18n.setSelectValue(smartStyleSelect, settings.smartStyle || 'classic');
+      i18n.setSelectValue(
+        thousandSeparatorSelect,
+        settings.thousandSeparator !== undefined ? settings.thousandSeparator : ' '
+      );
+      i18n.setSelectValue(decimalSeparatorSelect, settings.decimalSeparator || ',');
 
-  roundingSelect.addEventListener('change', () => {
-    updateSmartVisibility();
-    triggerAutoSave();
-    updateLiveSandbox();
-  });
+      minimumAmountInput.value = String(settings.minimumAmount ?? 0);
+      i18n.setSelectValue(throttleMsSelect, String(settings.throttleMs ?? 150));
+      i18n.setSelectValue(refreshIntervalSelect, String(settings.refreshInterval || 60));
+      appIdInput.value = lastSavedAppId;
+      syncAppIdToggleButton();
 
-  [roundingDirectionSelect, smartThresholdSelect, smartStyleSelect, assumeDollarCheckbox, refreshIntervalSelect].forEach(el => {
-    el.addEventListener('change', () => {
-      triggerAutoSave();
+      enabledCurrenciesList = Array.isArray(settings.enabledCurrencies)
+        ? [...settings.enabledCurrencies]
+        : [...currencies.DEFAULT_ENABLED_CURRENCIES];
+      renderSourceCurrencyChips();
+
+      clearChildren(domainChipsContainer);
+      for (const d of settings.ignoredSites || []) addDomainChip(d);
+
+      clearChildren(customList);
+      for (const item of settings.customCurrencies || []) {
+        renderCustomCurrencyRow(item.code, item.symbol);
+      }
+
+      syncBrandAndVisibility();
+      setSaveState('saved');
       updateLiveSandbox();
-    });
-  });
+    }
 
-  appIdInput.addEventListener('input', triggerAutoSave);
+    function wireCollectionEvents() {
+      addDomainBtn.addEventListener('click', () => {
+        if (addDomainChip(newDomainInput.value)) triggerAutoSave();
+        newDomainInput.value = '';
+      });
+      newDomainInput.addEventListener('keydown', (/** @type {any} */ e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          if (addDomainChip(newDomainInput.value)) triggerAutoSave();
+          newDomainInput.value = '';
+        }
+      });
+      addCurrencyBtn.addEventListener('click', () => {
+        renderCustomCurrencyRow();
+        customList.lastElementChild?.querySelector('.curr-code')?.focus?.();
+      });
+      sourceCurrenciesSelect.addEventListener('change', () => {
+        if (sourceCurrenciesSelect.value) addSourceCurrency(sourceCurrenciesSelect.value);
+      });
+      addSourceCurrencyBtn.addEventListener('click', () => {
+        addSourceCurrency(manualCurrencyInput.value);
+        manualCurrencyInput.value = '';
+      });
+      manualCurrencyInput.addEventListener('keydown', (/** @type {any} */ e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          addSourceCurrency(manualCurrencyInput.value);
+          manualCurrencyInput.value = '';
+        }
+      });
+    }
+
+    function wirePresetAndSeparatorEvents() {
+      /** @param {string[]} list */
+      const applyCurrencyPreset = (list) => {
+        enabledCurrenciesList = list;
+        renderSourceCurrencyChips();
+        triggerAutoSave();
+        updateLiveSandbox();
+      };
+      presetPopularBtn.addEventListener('click', () =>
+        applyCurrencyPreset(['USD', 'EUR', 'GBP', 'CNY'])
+      );
+      presetResetBtn.addEventListener('click', () =>
+        applyCurrencyPreset([...currencies.DEFAULT_ENABLED_CURRENCIES])
+      );
+      presetAllBtn.addEventListener('click', () =>
+        applyCurrencyPreset(currencies.listAllCatalogCodes())
+      );
+      presetClearBtn.addEventListener('click', () => applyCurrencyPreset([]));
+
+      thousandSeparatorSelect.addEventListener('change', () => {
+        if (thousandSeparatorSelect.value === '.' && decimalSeparatorSelect.value === '.') {
+          i18n.setSelectValue(decimalSeparatorSelect, ',');
+        } else if (thousandSeparatorSelect.value === ',' && decimalSeparatorSelect.value === ',') {
+          i18n.setSelectValue(decimalSeparatorSelect, '.');
+        }
+        triggerAutoSave();
+        updateLiveSandbox();
+      });
+      decimalSeparatorSelect.addEventListener('change', () => {
+        if (decimalSeparatorSelect.value === '.' && thousandSeparatorSelect.value === '.') {
+          i18n.setSelectValue(thousandSeparatorSelect, ',');
+        } else if (decimalSeparatorSelect.value === ',' && thousandSeparatorSelect.value === ',') {
+          i18n.setSelectValue(thousandSeparatorSelect, '.');
+        }
+        triggerAutoSave();
+        updateLiveSandbox();
+      });
+    }
+
+    function wireFieldEvents() {
+      const saveAndPreview = () => {
+        syncBrandAndVisibility();
+        triggerAutoSave();
+        updateLiveSandbox();
+      };
+      for (const el of [modeAppendRadio, modeReplaceRadio, targetCurrencySelect, roundingSelect]) {
+        el.addEventListener('change', saveAndPreview);
+      }
+      toggleAppIdBtn.addEventListener('click', () => {
+        const isHidden = appIdInput.getAttribute('type') !== 'text';
+        appIdInput.setAttribute('type', isHidden ? 'text' : 'password');
+        syncAppIdToggleButton();
+      });
+      themeSelect.addEventListener('change', () => {
+        i18n.applyTheme(themeSelect.value, document);
+        triggerAutoSave();
+      });
+      langSelect.addEventListener('change', () => {
+        const nextLang = activeLang();
+        i18n.applyI18n(nextLang, document);
+        i18n.populateTargetCurrencySelect(
+          targetCurrencySelect,
+          nextLang,
+          targetCurrencySelect.value
+        );
+        renderSourceCurrencyChips();
+        syncAppIdToggleButton();
+        setSaveState(/** @type {any} */ (saveIndicator.dataset.state || 'saved'));
+        triggerAutoSave();
+        updateLiveSandbox();
+      });
+      for (const el of [
+        roundingDirectionSelect,
+        smartThresholdSelect,
+        smartStyleSelect,
+        assumeDollarCheckbox,
+        throttleMsSelect,
+        refreshIntervalSelect
+      ]) {
+        el.addEventListener('change', saveAndPreview);
+      }
+      minimumAmountInput.addEventListener('input', saveAndPreview);
+      appIdInput.addEventListener('input', triggerAutoSave);
+      liveTestInput.addEventListener('input', updateLiveSandbox);
+    }
+
+    setupTabs();
+    populateForm(currentSettings);
+    wireCollectionEvents();
+    wirePresetAndSeparatorEvents();
+    wireFieldEvents();
+
+    const hashTab = String(window.location?.hash || '')
+      .replace('#', '')
+      .trim();
+    const targetTab = hashTab || (await storage.consumeTargetOptionsTab());
+    if (targetTab) switchTab(targetTab, false);
+  }
+
+  return Object.freeze({ initOptions });
 });

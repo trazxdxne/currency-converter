@@ -3,9 +3,7 @@
  * Content script entry. Thin glue: load settings and rates, build the engine,
  * hand it to the DOM scanner, and react to storage and SPA navigation events.
  */
-(function () {
-  'use strict';
-
+(() => {
   const ns = /** @type {any} */ (globalThis).CurrencyExt;
   if (!ns || !ns.storage || !ns.converter || !ns.domScanner) return;
   const { storage, converter, domScanner } = ns;

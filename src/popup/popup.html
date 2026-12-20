@@ -12,59 +12,75 @@
     <!-- Header with Brand, Settings Icon & Global Toggle -->
     <header class="header">
       <div class="brand">
-        <div class="brand-badge">₽</div>
+        <div class="brand-badge" id="brandBadge" aria-hidden="true">₽</div>
         <div class="brand-text">
           <h2 data-i18n="title">Конвертер валют</h2>
-          <span class="brand-subtitle" data-i18n="autoInPage">Автоперевод на страницах</span>
+          <span class="brand-subtitle" data-i18n="autoInPage">Автоперевод цен на страницах</span>
         </div>
       </div>
 
       <div class="header-actions">
-        <button type="button" id="optionsBtn" class="btn-icon" title="Настройки" data-i18n-title="options" aria-label="Settings">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <button
+          type="button"
+          id="optionsBtn"
+          class="btn-icon"
+          title="Настройки"
+          aria-label="Настройки"
+          data-i18n-title="options"
+          data-i18n-aria-label="options"
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"/>
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1Z"/>
           </svg>
         </button>
 
-        <label class="switch" title="Включить / Выключить везде">
-          <input type="checkbox" id="toggleEnabled" role="switch" checked>
+        <label class="switch" title="Включить или выключить конвертацию везде" data-i18n-title="globalToggleLabel">
+          <input
+            type="checkbox"
+            id="toggleEnabled"
+            role="switch"
+            aria-label="Включить или выключить конвертацию везде"
+            data-i18n-aria-label="globalToggleLabel"
+            checked
+          >
           <span class="slider" aria-hidden="true"></span>
         </label>
       </div>
     </header>
 
+    <!-- Current Website Pause / Resume Card -->
+    <section class="card site-status-card" id="currentSiteCard" aria-labelledby="currentSiteLabel">
+      <div class="site-status-main">
+        <div class="site-info">
+          <span class="site-meta-label" id="currentSiteLabel" data-i18n="currentWebsite">Текущий сайт</span>
+          <div class="site-domain-row">
+            <span id="currentSiteDomain" class="site-domain font-mono">—</span>
+            <span id="currentSiteBadge" class="badge badge-system" data-i18n="loading">Загрузка...</span>
+          </div>
+        </div>
+        <button type="button" id="toggleSiteBtn" class="btn btn-secondary btn-small" disabled data-i18n="pause">
+          Пауза
+        </button>
+      </div>
+      <p id="currentSiteHint" class="site-hint" hidden data-i18n="systemPageHint">
+        Конвертация недоступна на системных страницах браузера
+      </p>
+    </section>
 
     <!-- Target Currency Row -->
     <div class="card target-currency-card">
       <label for="popupTargetCurrency" class="target-label" data-i18n="targetCurrencyLabel">
         Целевая валюта:
       </label>
-      <select id="popupTargetCurrency" class="target-select font-mono">
-        <option value="RUB">RUB (₽) · Российский рубль</option>
-        <option value="USD">USD ($) · Доллар США</option>
-        <option value="EUR">EUR (€) · Евро</option>
-        <option value="KZT">KZT (₸) · Казахстанский тенге</option>
-        <option value="BYN">BYN (Br) · Белорусский рубль</option>
-        <option value="UAH">UAH (грн) · Украинская гривна</option>
-        <option value="TRY">TRY (₺) · Турецкая лира</option>
-        <option value="GEL">GEL (₾) · Грузинский лари</option>
-        <option value="PLN">PLN (zł) · Польский злотый</option>
-        <option value="CZK">CZK (Kč) · Чешская крона</option>
-        <option value="GBP">GBP (£) · Британский фунт</option>
-        <option value="CNY">CNY (¥) · Китайский юань</option>
-        <option value="JPY">JPY (¥) · Японская иена</option>
-        <option value="CAD">CAD (C$) · Канадский доллар</option>
-        <option value="AUD">AUD (A$) · Австралийский доллар</option>
-        <option value="CHF">CHF · Швейцарский франк</option>
-      </select>
+      <select id="popupTargetCurrency" class="target-select font-mono"></select>
     </div>
 
     <!-- Quick Calculator Card -->
-    <div class="card quick-calc">
+    <section class="card quick-calc" aria-labelledby="quickCalcHeading">
       <div class="calc-header">
-        <span class="calc-title">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <span class="calc-title" id="quickCalcHeading">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <rect x="4" y="2" width="16" height="20" rx="2"/>
             <line x1="8" y1="6" x2="16" y2="6"/>
             <line x1="16" y1="14" x2="16" y2="18"/>
@@ -73,30 +89,37 @@
           <span data-i18n="quickConvertTitle">Быстрый расчет</span>
         </span>
 
-        <button type="button" id="calcSwapBtn" class="calc-swap-btn" title="Сменить направление">
+        <button
+          type="button"
+          id="calcSwapBtn"
+          class="calc-swap-btn"
+          title="Сменить направление"
+          aria-label="Сменить направление"
+          data-i18n-title="swap"
+          data-i18n-aria-label="swap"
+        >
           <span id="calcSwapText" class="font-mono">USD → RUB</span>
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
             <path d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"/>
           </svg>
         </button>
       </div>
 
-      <!-- Input container with prefix & paste button -->
       <div class="calc-input-row">
-        <span class="calc-prefix font-mono" id="calcPrefix">$</span>
+        <span class="calc-prefix font-mono" id="calcPrefix" aria-hidden="true">$</span>
         <input
           type="text"
           id="calcInput"
           class="calc-input font-mono"
           value="100"
           placeholder="100"
+          aria-labelledby="quickCalcHeading"
           autocomplete="off"
           spellcheck="false"
         >
         <button type="button" id="calcPasteBtn" class="calc-paste-btn" data-i18n="paste">Вставить</button>
       </div>
 
-      <!-- Preset Pills -->
       <div class="calc-presets">
         <span class="presets-label" data-i18n="presets">Пресеты:</span>
         <button type="button" class="preset-pill font-mono" data-preset="25">25</button>
@@ -105,48 +128,47 @@
         <button type="button" class="preset-pill font-mono" data-preset="499">499</button>
       </div>
 
-      <!-- Converted Total Result with 1-Click Copy -->
       <div class="calc-result-box">
         <div class="result-data">
           <span class="result-label" data-i18n="convertedTotal">Сконвертировано</span>
-          <output class="result-val font-mono" id="calcResult">—</output>
+          <output class="result-val font-mono" id="calcResult" for="calcInput">—</output>
         </div>
         <button type="button" id="calcCopyBtn" class="btn btn-primary btn-small">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <rect width="14" height="14" x="8" y="8" rx="2" ry="2"/>
             <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>
           </svg>
           <span id="copyBtnText" data-i18n="copy">Копировать</span>
         </button>
       </div>
-    </div>
+    </section>
 
     <!-- Status & Sync Footer -->
     <footer class="popup-footer">
       <div class="sync-status">
-        <span class="status-dot"></span>
+        <span class="status-dot" id="syncStatusDot"></span>
         <div class="sync-text-group">
           <span id="lastUpdated" class="sync-time" data-i18n="loading">Загрузка...</span>
           <span id="rateSource" class="sync-source"></span>
         </div>
       </div>
 
-      <button type="button" id="refreshBtn" class="btn-sync" title="Обновить курсы">
-        <svg id="syncIcon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+      <button type="button" id="refreshBtn" class="btn-sync" title="Обновить" data-i18n-title="sync">
+        <svg id="syncIcon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
           <path d="M21.5 2v6h-6M2.5 22v-6h6M2 11.5a10 10 0 0 1 18.8-4.3M22 12.5a10 10 0 0 1-18.8 4.2"/>
         </svg>
         <span data-i18n="sync">Обновить</span>
       </button>
     </footer>
 
-    <!-- Bottom Status & Version -->
     <div class="footer-links">
-      <span class="version-badge">v2.4</span>
+      <span class="version-badge">v2.5</span>
     </div>
   </div>
 
-  <script src="../shared/converter.js"></script>
+  <script src="../shared/currencies.js"></script>
   <script src="../shared/storage.js"></script>
+  <script src="../shared/converter.js"></script>
   <script src="../shared/i18n.js"></script>
   <script src="popup.js"></script>
 </body>

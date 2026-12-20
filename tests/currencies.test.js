@@ -22,9 +22,9 @@ describe('CurrencyExt.currencies - Catalog & Metadata', () => {
 
   it('does NOT map bare ",-" as a currency alias in DEFAULT_SYMBOL_MAP', () => {
     assert.equal(Currencies.DEFAULT_SYMBOL_MAP[',-'], undefined);
-    assert.equal(Currencies.DEFAULT_SYMBOL_MAP['Kč'], 'CZK');
-    assert.equal(Currencies.DEFAULT_SYMBOL_MAP['$'], 'USD');
-    assert.equal(Currencies.DEFAULT_SYMBOL_MAP['AMD'], 'AMD');
+    assert.equal(Currencies.DEFAULT_SYMBOL_MAP.Kč, 'CZK');
+    assert.equal(Currencies.DEFAULT_SYMBOL_MAP.$, 'USD');
+    assert.equal(Currencies.DEFAULT_SYMBOL_MAP.AMD, 'AMD');
   });
 
   it('resolves display symbols and prefix placement consistently', () => {

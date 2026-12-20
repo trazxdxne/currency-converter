@@ -3,22 +3,19 @@
  * CurrencyExt.currencies - Immutable single-source currency catalog, symbols,
  * localized RU/EN names, fallback rates, and table header keywords.
  */
-(function (root, factory) {
+((root, factory) => {
   const api = factory();
   if (typeof module === 'object' && module.exports) {
     module.exports = api;
   }
-  const ns = /** @type {Record<string, unknown>} */ (
-    root.CurrencyExt || (root.CurrencyExt = {})
-  );
+  if (!root.CurrencyExt) root.CurrencyExt = {};
+  const ns = /** @type {Record<string, unknown>} */ (root.CurrencyExt);
   ns.currencies = api;
 })(
   /** @type {typeof globalThis & { CurrencyExt?: Record<string, unknown> }} */ (
     typeof globalThis !== 'undefined' ? globalThis : this
   ),
-  function () {
-    'use strict';
-
+  () => {
     /** @type {ReadonlyArray<string>} */
     const DEFAULT_ENABLED_CURRENCIES = Object.freeze([
       'USD',
