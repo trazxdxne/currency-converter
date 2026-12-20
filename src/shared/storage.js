@@ -4,18 +4,17 @@
  * migrations, local-only appId secret storage, cached rates, domain boundary matching,
  * and filtered storage watchers across all MV3 contexts.
  */
-(function (root, factory) {
+((root, factory) => {
   const currencies =
     typeof module === 'object' && module.exports
       ? require('./currencies.js')
-      : /** @type {any} */ (root.CurrencyExt && root.CurrencyExt.currencies);
+      : /** @type {any} */ (root.CurrencyExt?.currencies);
   const api = factory(currencies);
   if (typeof module === 'object' && module.exports) {
     module.exports = api;
   }
-  const ns = /** @type {Record<string, unknown>} */ (
-    root.CurrencyExt || (root.CurrencyExt = {})
-  );
+  if (!root.CurrencyExt) root.CurrencyExt = {};
+  const ns = /** @type {Record<string, unknown>} */ (root.CurrencyExt);
   ns.storage = api;
   // Backward-compatible global alias during transition
   root.CurrencyStorage = api;
@@ -23,9 +22,7 @@
   /** @type {typeof globalThis & { CurrencyExt?: Record<string, unknown>, CurrencyStorage?: unknown }} */ (
     typeof globalThis !== 'undefined' ? globalThis : this
   ),
-  function (Currencies) {
-    'use strict';
-
+  (/** @type {any} */ Currencies) => {
     const SCHEMA_VERSION = 2;
     const TARGET_OPTIONS_TAB_KEY = 'targetOptionsTab';
     const APP_ID_LOCAL_KEY = 'appId';
@@ -200,6 +197,34 @@
       };
     }
 
+    /** @param {Record<string, any>} raw */
+    function normalizeSettingsCollections(raw) {
+      const enabledCurrencies = Array.isArray(raw.enabledCurrencies)
+        ? raw.enabledCurrencies
+            .map((c) => Currencies.normalizeCurrencyCode(c))
+            .filter(/** @returns {c is string} */ (c) => Boolean(c))
+        : [...Currencies.DEFAULT_ENABLED_CURRENCIES];
+      const ignoredSites = Array.isArray(raw.ignoredSites)
+        ? Array.from(
+            new Set(
+              raw.ignoredSites
+                .map((s) => normalizeDomain(s))
+                .filter(/** @returns {d is string} */ (d) => Boolean(d))
+            )
+          )
+        : [];
+      const customCurrencies = Array.isArray(raw.customCurrencies)
+        ? raw.customCurrencies
+            .map((item) => {
+              const code = item && Currencies.normalizeCurrencyCode(item.code);
+              const symbol = item && typeof item.symbol === 'string' ? item.symbol.trim() : '';
+              return code && symbol ? { code, symbol } : null;
+            })
+            .filter(/** @returns {x is CustomCurrency} */ (x) => Boolean(x))
+        : [];
+      return { enabledCurrencies, ignoredSites, customCurrencies };
+    }
+
     /**
      * Sanitizes raw sync storage data into a complete, immutable-safe `ExtensionSettings` object.
      * @param {Record<string, any>} raw
@@ -210,47 +235,11 @@
         raw.thousandSeparator === undefined && raw.separator !== undefined
           ? resolveLegacySeparator(raw.separator)
           : null;
-
-      const enabledCurrencies = Array.isArray(raw.enabledCurrencies)
-        ? raw.enabledCurrencies
-            .map((c) => Currencies.normalizeCurrencyCode(c))
-            .filter(/** @returns {c is string} */ (c) => Boolean(c))
-        : [...Currencies.DEFAULT_ENABLED_CURRENCIES];
-
-      const ignoredSites = Array.isArray(raw.ignoredSites)
-        ? Array.from(
-            new Set(
-              raw.ignoredSites
-                .map((s) => normalizeDomain(s))
-                .filter(/** @returns {d is string} */ (d) => Boolean(d))
-            )
-          )
-        : [];
-
-      const customCurrencies = Array.isArray(raw.customCurrencies)
-        ? raw.customCurrencies
-            .map((item) => {
-              const code = item && Currencies.normalizeCurrencyCode(item.code);
-              const symbol = item && typeof item.symbol === 'string' ? item.symbol.trim() : '';
-              return code && symbol ? { code, symbol } : null;
-            })
-            .filter(/** @returns {x is CustomCurrency} */ (x) => Boolean(x))
-        : [];
-
+      const { enabledCurrencies, ignoredSites, customCurrencies } =
+        normalizeSettingsCollections(raw);
       const minRaw = Number(raw.minimumAmount);
-      const minimumAmount = Number.isFinite(minRaw) && minRaw >= 0 ? minRaw : 0;
-
       const throttleRaw = Number(raw.throttleMs);
-      const throttleMs =
-        Number.isFinite(throttleRaw) && throttleRaw >= 0
-          ? Math.min(5000, Math.round(throttleRaw))
-          : DEFAULT_SETTINGS.throttleMs;
-
-      const refreshRaw = parseInt(String(raw.refreshInterval ?? ''), 10);
-      const refreshInterval =
-        Number.isFinite(refreshRaw) && refreshRaw >= 5
-          ? refreshRaw
-          : DEFAULT_SETTINGS.refreshInterval;
+      const refreshRaw = Number.parseInt(String(raw.refreshInterval ?? ''), 10);
 
       return {
         schemaVersion: SCHEMA_VERSION,
@@ -271,19 +260,21 @@
               ? raw.thousandSeparator
               : DEFAULT_SETTINGS.thousandSeparator,
         decimalSeparator:
-          legacy !== null
-            ? legacy.decimalSeparator
-            : raw.decimalSeparator === '.'
-              ? '.'
-              : ',',
+          legacy !== null ? legacy.decimalSeparator : raw.decimalSeparator === '.' ? '.' : ',',
         smartThreshold:
           Number(raw.smartThreshold) > 0
             ? Number(raw.smartThreshold)
             : DEFAULT_SETTINGS.smartThreshold,
         smartStyle: raw.smartStyle === 'slang' ? 'slang' : 'classic',
-        minimumAmount,
-        throttleMs,
-        refreshInterval,
+        minimumAmount: Number.isFinite(minRaw) && minRaw >= 0 ? minRaw : 0,
+        throttleMs:
+          Number.isFinite(throttleRaw) && throttleRaw >= 0
+            ? Math.min(5000, Math.round(throttleRaw))
+            : DEFAULT_SETTINGS.throttleMs,
+        refreshInterval:
+          Number.isFinite(refreshRaw) && refreshRaw >= 5
+            ? refreshRaw
+            : DEFAULT_SETTINGS.refreshInterval,
         assumeDollarIsUSD: raw.assumeDollarIsUSD !== false,
         ignoredSites,
         theme: ['system', 'light', 'dark'].includes(raw.theme) ? raw.theme : 'system',
@@ -362,10 +353,8 @@
         ]);
 
         const prevVersion = Number(syncRaw.schemaVersion) || 1;
-        const legacySyncAppId =
-          typeof syncRaw.appId === 'string' ? syncRaw.appId.trim() : '';
-        const existingLocalAppId =
-          typeof localRaw.appId === 'string' ? localRaw.appId.trim() : '';
+        const legacySyncAppId = typeof syncRaw.appId === 'string' ? syncRaw.appId.trim() : '';
+        const existingLocalAppId = typeof localRaw.appId === 'string' ? localRaw.appId.trim() : '';
 
         if (legacySyncAppId && !existingLocalAppId) {
           await port.local.set({ [APP_ID_LOCAL_KEY]: legacySyncAppId });
@@ -527,6 +516,14 @@
       }
 
       return Object.freeze({
+        SCHEMA_VERSION,
+        DEFAULT_SETTINGS,
+        DEFAULT_ENABLED_CURRENCIES: Currencies.DEFAULT_ENABLED_CURRENCIES,
+        FALLBACK_RATES: Currencies.FALLBACK_RATES,
+        normalizeDomain,
+        isDomainIgnored,
+        toggleIgnoredDomain,
+        normalizeSettingsRecord,
         getSettings,
         saveSettings,
         runMigrations,
@@ -543,14 +540,6 @@
     const defaultInstance = createStorage();
 
     return Object.freeze({
-      SCHEMA_VERSION,
-      DEFAULT_SETTINGS,
-      DEFAULT_ENABLED_CURRENCIES: Currencies.DEFAULT_ENABLED_CURRENCIES,
-      FALLBACK_RATES: Currencies.FALLBACK_RATES,
-      normalizeDomain,
-      isDomainIgnored,
-      toggleIgnoredDomain,
-      normalizeSettingsRecord,
       createStorage,
       ...defaultInstance
     });

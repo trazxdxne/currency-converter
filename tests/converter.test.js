@@ -71,6 +71,7 @@ describe('CurrencyExt.converter - Number, Dash & Multiplier Scanning', () => {
   });
 
   it('scales numbers by English, Russian morphology, and slang multipliers', () => {
+    /** @type {Array<[string, number]>} */
     const cases = [
       ['$1.5k', 1500],
       ['$2K', 2000],
@@ -137,10 +138,7 @@ describe('CurrencyExt.converter - Boundaries, Case-Folding, AMD & Filters', () =
     assert.deepEqual(engine.scanText('Workstation: 64-core AMD Threadripper'), []);
 
     // Cross-sibling hardware exclusion via textAfterNode / resolveToken
-    assert.deepEqual(
-      engine.scanText('500 AMD', { textAfterNode: ' Ryzen 5 5600' }),
-      []
-    );
+    assert.deepEqual(engine.scanText('500 AMD', { textAfterNode: ' Ryzen 5 5600' }), []);
     assert.equal(engine.resolveToken('AMD', { textAfter: ' Radeon GPU' }), null);
     assert.deepEqual(engine.resolveToken('AMD', { textAfter: ' total' }), {
       code: 'AMD',
@@ -229,13 +227,20 @@ describe('CurrencyExt.converter - Formatting, Rounding & Tooltips', () => {
     assert.equal(smartSlang.formatAmount(3000000000000), '3кккк ₽');
 
     const smartEn = smartRu.withPatch({
-      settings: { language: 'en', targetCurrency: 'USD', decimalSeparator: '.', thousandSeparator: ',' }
+      settings: {
+        language: 'en',
+        targetCurrency: 'USD',
+        decimalSeparator: '.',
+        thousandSeparator: ','
+      }
     });
     assert.equal(smartEn.formatAmount(1500000, 'USD'), '$1.5 M');
 
     const roundDown = smartRu.withPatch({ settings: { rounding: '0', roundingDirection: 'down' } });
     const roundUp = smartRu.withPatch({ settings: { rounding: '0', roundingDirection: 'up' } });
-    const roundNearest = smartRu.withPatch({ settings: { rounding: '0', roundingDirection: 'round' } });
+    const roundNearest = smartRu.withPatch({
+      settings: { rounding: '0', roundingDirection: 'round' }
+    });
     assert.equal(roundDown.formatAmount(99.9), '99 ₽');
     assert.equal(roundUp.formatAmount(99.1), '100 ₽');
     assert.equal(roundNearest.formatAmount(99.4), '99 ₽');

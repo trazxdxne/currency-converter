@@ -6,6 +6,7 @@ const DomScanner = require('../src/content/dom_scanner.js');
 
 const RATES = { USD: 1, EUR: 0.92, RUB: 90, CZK: 23.5, KZT: 475 };
 
+/** @param {Record<string, any>} [settings] */
 function engineFor(settings = {}) {
   return Converter.compile({
     settings: {
@@ -20,6 +21,7 @@ function engineFor(settings = {}) {
   });
 }
 
+/** @param {string} body @returns {any} */
 function makeDom(body) {
   return parseHTML(`<!doctype html><html><body>${body}</body></html>`).document;
 }
@@ -29,14 +31,17 @@ function fakeScheduler() {
   let nextId = 1;
   const timers = new Map();
   return {
+    /** @param {() => void} fn @param {number} ms */
     setTimeout(fn, ms) {
       const id = nextId++;
       timers.set(id, { fn, at: now + ms });
       return id;
     },
+    /** @param {number} id */
     clearTimeout(id) {
       timers.delete(id);
     },
+    /** @param {number} ms */
     advance(ms) {
       now += ms;
       for (const [id, t] of [...timers]) {
@@ -51,8 +56,9 @@ function fakeScheduler() {
 }
 
 function fakeObserverFactory() {
+  /** @type {{ observing: boolean, callback: any, observes: number, factory?: any }} */
   const state = { observing: false, callback: null, observes: 0 };
-  state.factory = (callback) => {
+  state.factory = (/** @type {any} */ callback) => {
     state.callback = callback;
     return {
       observe() {
@@ -67,6 +73,7 @@ function fakeObserverFactory() {
   return state;
 }
 
+/** @param {string} body @param {Record<string, any>} [settings] @param {Record<string, any>} [extra] */
 function setup(body, settings, extra = {}) {
   const document = makeDom(body);
   const scheduler = fakeScheduler();
@@ -84,7 +91,9 @@ function setup(body, settings, extra = {}) {
 
 describe('CurrencyExt.domScanner - conversion and revert', () => {
   it('wraps an inline price in append mode and reverts to the exact original DOM', () => {
-    const { document, scanner } = setup('<p id="p">Price $100 today</p>', { displayMode: 'append' });
+    const { document, scanner } = setup('<p id="p">Price $100 today</p>', {
+      displayMode: 'append'
+    });
     const before = document.body.innerHTML;
     scanner.start();
     const wrap = document.querySelector('.cur-conv-wrap');
@@ -116,8 +125,8 @@ describe('CurrencyExt.domScanner - conversion and revert', () => {
     assert.equal(document.querySelectorAll('.cur-conv-wrap').length, 2);
   });
 
-  it('converts a symbol held in a sibling element and hides it in replace mode', () => {
-    const { document, scanner } = setup('<div><span>$</span><span>100</span></div>', {
+  it('converts a symbol held in a sibling element or text node (behind & ahead) and reverts cleanly', () => {
+    const { document, scanner } = setup('<div>$<!-- c --><br><span>100</span></div>', {
       displayMode: 'replace'
     });
     scanner.start();
@@ -126,20 +135,34 @@ describe('CurrencyExt.domScanner - conversion and revert', () => {
     assert.equal(wrap.querySelector('.cur-conv-rub').textContent, '9 000 ₽');
     const hidden = document.querySelector('[data-cur-sibling-hidden="true"]');
     assert.ok(hidden);
+    assert.equal(hidden.getAttribute('data-cur-prev-text'), '$');
     scanner.stop();
     assert.equal(document.querySelector('[data-cur-sibling-hidden]'), null);
     assert.equal(document.querySelector('div').textContent, '$100');
+
+    const ahead = setup('<div><span>100</span> <span>EUR</span></div>', { displayMode: 'append' });
+    ahead.scanner.start();
+    const aheadRub = ahead.document.querySelector('.cur-conv-rub');
+    assert.ok(aheadRub);
+    assert.match(aheadRub.getAttribute('title'), /100 EUR/);
   });
 
-  it('infers the currency from a table header', () => {
-    const { document, scanner } = setup(
-      '<table><thead><tr><th>Team</th><th>Prize ($)</th></tr></thead>' +
-        '<tbody><tr><td>Alpha</td><td>5000</td></tr><tr><td>Beta</td><td>50</td></tr></tbody></table>'
+  it('infers the currency from a table header including shorter colspan rows and handles characterData mutations', () => {
+    const { document, scheduler, observer, scanner } = setup(
+      '<table><thead><tr><th>Rank</th><th>Team</th><th>Prize ($)</th></tr></thead>' +
+        '<tbody><tr><td>Total</td><td>5000</td></tr><tr><td>1</td><td>Beta</td><td>50</td></tr></tbody></table>' +
+        '<p id="dyn">wait</p>'
     );
     scanner.start();
     const wraps = document.querySelectorAll('.cur-conv-wrap');
     assert.equal(wraps.length, 1);
     assert.equal(wraps[0].getAttribute('data-original-text'), '5000');
+
+    const dynText = document.getElementById('dyn').firstChild;
+    dynText.nodeValue = '$40';
+    observer.callback([{ type: 'characterData', target: dynText }]);
+    scheduler.advance(150);
+    assert.equal(document.querySelectorAll('.cur-conv-wrap').length, 2);
   });
 
   it('skips script, textarea, code and contenteditable regions', () => {
@@ -221,7 +244,11 @@ describe('CurrencyExt.domScanner - scheduling and lifecycle', () => {
 
   it('survives a missing MutationObserver and still performs the initial scan', () => {
     const document = makeDom('<p>$100</p>');
-    const scanner = DomScanner.create({ document, engine: engineFor(), scheduler: fakeScheduler() });
+    const scanner = DomScanner.create({
+      document,
+      engine: engineFor(),
+      scheduler: fakeScheduler()
+    });
     scanner.start();
     assert.equal(document.querySelectorAll('.cur-conv-wrap').length, 1);
     scanner.stop();

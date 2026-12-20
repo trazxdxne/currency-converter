@@ -1,260 +1,328 @@
-document.addEventListener('DOMContentLoaded', async () => {
-  const toggle = document.getElementById('toggleEnabled');
-  const targetCurrencySelect = document.getElementById('popupTargetCurrency');
-  const info = document.getElementById('lastUpdated');
-  const rateSource = document.getElementById('rateSource');
-  const refreshBtn = document.getElementById('refreshBtn');
-  const syncIcon = document.getElementById('syncIcon');
-  const optionsBtn = document.getElementById('optionsBtn');
-
-  // Quick Calculator elements
-  const calcInput = document.getElementById('calcInput');
-  const calcPrefix = document.getElementById('calcPrefix');
-  const calcResult = document.getElementById('calcResult');
-  const calcSwapBtn = document.getElementById('calcSwapBtn');
-  const calcSwapText = document.getElementById('calcSwapText');
-  const calcPasteBtn = document.getElementById('calcPasteBtn');
-  const calcCopyBtn = document.getElementById('calcCopyBtn');
-  const copyBtnText = document.getElementById('copyBtnText');
-  const presetPills = document.querySelectorAll('.preset-pill');
-
-  let syncSettings = await CurrencyStorage.getSettings();
-  let localData = await CurrencyStorage.getRates();
-
-  const lang = syncSettings.language || 'ru';
-  CurrencyI18n.applyTheme(syncSettings.theme || 'system');
-  CurrencyI18n.applyI18n(lang);
-
-  toggle.checked = syncSettings.enabled !== false;
-
-  if (targetCurrencySelect) {
-    targetCurrencySelect.value = syncSettings.targetCurrency || 'RUB';
+// @ts-check
+/**
+ * CurrencyExt.popup - Popup UI controller owning global toggle, per-site
+ * Pause/Resume card, localized target currency selection, and Quick Calculator.
+ */
+((root, factory) => {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) {
+    module.exports = api;
   }
+  if (!root.CurrencyExt) root.CurrencyExt = {};
+  const ns = /** @type {Record<string, any>} */ (root.CurrencyExt);
+  ns.popup = api;
 
-  // --- Date & Status Formatter ---
-  function formatRelativeTime(timestamp, currentLanguage) {
-    if (!timestamp) return CurrencyI18n.getTranslation(currentLanguage, "neverUpdated");
-    const diffMs = Date.now() - timestamp;
-    const diffMin = Math.floor(diffMs / 60000);
-    const diffHours = Math.floor(diffMin / 60);
+  const isBrowserExtensionPage =
+    typeof document !== 'undefined' &&
+    typeof chrome !== 'undefined' &&
+    Boolean(chrome.runtime && chrome.storage) &&
+    !(typeof module === 'object' && module.exports);
 
-    if (diffMin < 1) {
-      return currentLanguage === 'ru' ? 'Обновлено только что' : 'Updated just now';
-    } else if (diffMin < 60) {
-      return currentLanguage === 'ru' ? `Обновлено ${diffMin} мин. назад` : `Updated ${diffMin}m ago`;
-    } else if (diffHours < 24) {
-      return currentLanguage === 'ru' ? `Обновлено ${diffHours} ч. назад` : `Updated ${diffHours}h ago`;
+  if (isBrowserExtensionPage) {
+    const boot = () => {
+      api
+        .initPopup({
+          document,
+          window,
+          storage: ns.storage,
+          converter: ns.converter,
+          i18n: ns.i18n,
+          currencies: ns.currencies,
+          runtime: chrome.runtime,
+          tabs: chrome.tabs,
+          clipboard: navigator.clipboard
+        })
+        .catch((err) => console.warn('[Popup] init failed:', err));
+    };
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', boot, { once: true });
     } else {
-      const d = new Date(timestamp);
-      return `${d.toLocaleDateString()} ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+      boot();
     }
   }
-
-  function updateStatus(data) {
-    if (!data || !data.lastUpdated) {
-      info.textContent = CurrencyI18n.getTranslation(lang, "neverUpdated");
-      rateSource.textContent = "";
-      return;
+})(/** @type {any} */ (typeof globalThis !== 'undefined' ? globalThis : this), () => {
+  /**
+   * Queries the active tab's hostname using `activeTab` URL or content-script `getPageDomain`.
+   * @param {any} tabs
+   * @param {any} runtime
+   * @param {any} storage
+   * @returns {Promise<{ kind: 'web' | 'system', domain: string | null }>}
+   */
+  async function resolveActiveSite(tabs, runtime, storage) {
+    if (!tabs || typeof tabs.query !== 'function') {
+      return { kind: 'system', domain: null };
     }
+    try {
+      const list = await tabs.query({ active: true, currentWindow: true });
+      const tab = Array.isArray(list) ? list[0] : null;
+      if (!tab) return { kind: 'system', domain: null };
 
-    info.textContent = formatRelativeTime(data.lastUpdated, lang);
-
-    const src = data.source || 'default';
-    let srcLabel = src;
-    if (src === 'openexchangerates') srcLabel = 'OpenExchangeRates (API)';
-    else if (src === 'public_api') srcLabel = 'Open.er-api (Public)';
-    else if (src === 'backup_api') srcLabel = 'ExchangeRate-API';
-    else if (src === 'cache') srcLabel = 'Cache';
-    else if (src === 'default') srcLabel = 'Default Fallback';
-
-    rateSource.textContent = `${CurrencyI18n.getTranslation(lang, "rateSource")}: ${srcLabel}`;
-  }
-
-  updateStatus(localData);
-
-  toggle.addEventListener('change', async () => {
-    await CurrencyStorage.saveSettings({ enabled: toggle.checked });
-  });
-
-  if (targetCurrencySelect) {
-    targetCurrencySelect.addEventListener('change', async () => {
-      syncSettings.targetCurrency = targetCurrencySelect.value;
-      await CurrencyStorage.saveSettings({ targetCurrency: targetCurrencySelect.value });
-      updateSwapDirectionUI();
-      recalcQuickCalc();
-    });
-  }
-
-  // Refresh Rates Handler
-  refreshBtn.addEventListener('click', () => {
-    info.textContent = CurrencyI18n.getTranslation(lang, "syncing");
-    refreshBtn.disabled = true;
-    if (syncIcon) syncIcon.classList.add('animate-spin');
-
-    chrome.runtime.sendMessage({ action: "refreshRates" }, async (response) => {
-      refreshBtn.disabled = false;
-      if (syncIcon) syncIcon.classList.remove('animate-spin');
-
-      if (response && response.success) {
-        localData = await CurrencyStorage.getRates();
-        updateStatus(localData);
-        recalcQuickCalc();
-      } else {
-        info.textContent = CurrencyI18n.getTranslation(lang, "updateFailed");
+      if (typeof tab.url === 'string' && tab.url.length > 0) {
+        const domain = storage.normalizeDomain(tab.url);
+        return domain ? { kind: 'web', domain } : { kind: 'system', domain: null };
       }
-    });
-  });
 
-  // --- Options Page Navigation ---
-  async function openOptionsWithTab(tabName) {
-    const optionsUrl = chrome.runtime.getURL(`src/options/options.html#${tabName}`);
-    try {
-      await chrome.storage.local.set({ targetOptionsTab: tabName });
-    } catch (e) {}
+      if (typeof tab.id === 'number' && typeof tabs.sendMessage === 'function') {
+        const reply = await new Promise((resolve) => {
+          tabs.sendMessage(tab.id, { action: 'getPageDomain' }, (/** @type {any} */ resp) => {
+            if (runtime?.lastError) {
+              resolve(null);
+              return;
+            }
+            resolve(resp || null);
+          });
+        });
+        const domain = reply?.domain ? storage.normalizeDomain(reply.domain) : null;
+        if (domain) return { kind: 'web', domain };
+      }
+    } catch {
+      // Restricted or closed tab
+    }
+    return { kind: 'system', domain: null };
+  }
 
-    try {
-      const tabs = await chrome.tabs.query({});
-      const existing = tabs.find(t => t.url && t.url.includes('src/options/options.html'));
-      if (existing) {
-        await chrome.tabs.update(existing.id, { url: optionsUrl, active: true });
-        if (existing.windowId) {
-          await chrome.windows.update(existing.windowId, { focused: true });
-        }
-        window.close();
+  /**
+   * @param {{
+   *   document: any,
+   *   window: any,
+   *   storage: any,
+   *   converter: any,
+   *   i18n: any,
+   *   currencies: any,
+   *   runtime: any,
+   *   tabs?: any,
+   *   clipboard?: any
+   * }} deps
+   */
+  async function initPopup(deps) {
+    const { document, storage, converter, i18n, currencies, runtime, tabs, clipboard } = deps;
+
+    const toggle = document.getElementById('toggleEnabled');
+    const brandBadge = document.getElementById('brandBadge');
+    const targetSelect = document.getElementById('popupTargetCurrency');
+    const siteDomainEl = document.getElementById('currentSiteDomain');
+    const siteBadgeEl = document.getElementById('currentSiteBadge');
+    const siteHintEl = document.getElementById('currentSiteHint');
+    const toggleSiteBtn = document.getElementById('toggleSiteBtn');
+    const info = document.getElementById('lastUpdated');
+    const rateSource = document.getElementById('rateSource');
+    const refreshBtn = document.getElementById('refreshBtn');
+    const syncIcon = document.getElementById('syncIcon');
+    const optionsBtn = document.getElementById('optionsBtn');
+
+    const calcInput = document.getElementById('calcInput');
+    const calcPrefix = document.getElementById('calcPrefix');
+    const calcResult = document.getElementById('calcResult');
+    const calcSwapBtn = document.getElementById('calcSwapBtn');
+    const calcSwapText = document.getElementById('calcSwapText');
+    const calcPasteBtn = document.getElementById('calcPasteBtn');
+    const calcCopyBtn = document.getElementById('calcCopyBtn');
+    const copyBtnText = document.getElementById('copyBtnText');
+
+    let [settings, ratesData, siteState] = await Promise.all([
+      storage.getSettings(),
+      storage.getRates(),
+      resolveActiveSite(tabs, runtime, storage)
+    ]);
+
+    const lang = settings.language || 'ru';
+    let isSwapped = false;
+    /** @type {any} */
+    let copyTimer = null;
+    let engine = converter.compile({ settings, rates: ratesData.rates });
+
+    i18n.applyTheme(settings.theme || 'system', document);
+    i18n.applyI18n(lang, document);
+    i18n.populateTargetCurrencySelect(targetSelect, lang, settings.targetCurrency);
+    toggle.checked = settings.enabled !== false;
+
+    function syncBrandBadge() {
+      if (brandBadge) brandBadge.textContent = currencies.getSymbol(settings.targetCurrency);
+    }
+
+    function renderSiteCard() {
+      if (siteState.kind !== 'web' || !siteState.domain) {
+        siteDomainEl.textContent = i18n.t(lang, 'systemTab');
+        siteBadgeEl.className = 'badge badge-system';
+        siteBadgeEl.textContent = i18n.t(lang, 'notSupported');
+        toggleSiteBtn.disabled = true;
+        toggleSiteBtn.textContent = i18n.t(lang, 'pause');
+        if (siteHintEl) siteHintEl.hidden = false;
         return;
       }
-    } catch (e) {}
 
-    try {
-      await chrome.tabs.create({ url: optionsUrl });
-      window.close();
-    } catch (e) {
-      chrome.runtime.openOptionsPage();
+      if (siteHintEl) siteHintEl.hidden = true;
+      siteDomainEl.textContent = siteState.domain;
+      const ignored = storage.isDomainIgnored(siteState.domain, settings.ignoredSites);
+      toggleSiteBtn.disabled = false;
+      toggleSiteBtn.textContent = i18n.t(lang, ignored ? 'resume' : 'pause');
+
+      if (ignored) {
+        siteBadgeEl.className = 'badge badge-paused';
+        siteBadgeEl.textContent = i18n.t(lang, 'paused');
+      } else if (!settings.enabled) {
+        siteBadgeEl.className = 'badge badge-paused';
+        siteBadgeEl.textContent = i18n.t(lang, 'globalDisabled');
+      } else {
+        siteBadgeEl.className = 'badge badge-active';
+        siteBadgeEl.textContent = i18n.t(lang, 'active');
+      }
     }
-  }
 
-  // Header gear icon opens Options page
-  optionsBtn.addEventListener('click', () => openOptionsWithTab('general'));
+    function renderSyncStatus() {
+      if (!ratesData || !ratesData.lastUpdated) {
+        info.textContent = i18n.t(lang, 'neverUpdated');
+        rateSource.textContent = '';
+        return;
+      }
+      info.textContent = i18n.formatRelativeTime(ratesData.lastUpdated, lang);
+      const srcLabel = i18n.formatRateSource(ratesData.source || 'default', lang);
+      rateSource.textContent = `${i18n.t(lang, 'rateSource')}: ${srcLabel}`;
+    }
 
-  // --- Quick Calculator ---
-  const symbolMap = CurrencyEngine.buildSymbolMap(syncSettings.customCurrencies);
-  let isSwapped = false;
+    function renderDefaultSwapPair() {
+      const target = settings.targetCurrency || 'RUB';
+      const primary = target === 'USD' ? 'EUR' : 'USD';
+      const from = isSwapped ? target : primary;
+      const to = isSwapped ? primary : target;
+      calcSwapText.textContent = `${from} → ${to}`;
+      calcPrefix.textContent = currencies.getSymbol(from);
+    }
 
-  function getCurrencySymbol(code) {
-    const symbols = {
-      RUB: '₽', USD: '$', EUR: '€', KZT: '₸', BYN: 'Br',
-      UAH: 'грн', TRY: '₺', GEL: '₾', PLN: 'zł', CZK: 'Kč',
-      GBP: '£', CNY: '¥', JPY: '¥', CAD: 'C$', AUD: 'A$', CHF: 'CHF'
-    };
-    return symbols[code] || code;
-  }
+    function recalcQuickCalc() {
+      const res = engine.evaluate(calcInput.value, {
+        ignoreEnabledFilter: true,
+        swapped: isSwapped
+      });
+      if (res.ok) {
+        calcSwapText.textContent = res.directionLabel;
+        calcPrefix.textContent = res.fromSymbol;
+        calcResult.textContent = res.formatted;
+      } else {
+        renderDefaultSwapPair();
+        calcResult.textContent = '—';
+      }
+    }
 
-  function updateSwapDirectionUI() {
-    const targetCurr = targetCurrencySelect?.value || syncSettings.targetCurrency || 'RUB';
-    const primaryCurr = targetCurr === 'USD' ? 'EUR' : 'USD';
+    /** @param {'copied' | 'copyFailed'} key @param {'btn-secondary' | 'btn-danger'} variant */
+    function flashCopyButton(key, variant) {
+      copyBtnText.textContent = i18n.t(lang, key);
+      calcCopyBtn.classList.remove('btn-primary', 'btn-secondary', 'btn-danger');
+      calcCopyBtn.classList.add(variant);
+      if (copyTimer) clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => {
+        copyBtnText.textContent = i18n.t(lang, 'copy');
+        calcCopyBtn.classList.remove('btn-secondary', 'btn-danger');
+        calcCopyBtn.classList.add('btn-primary');
+      }, 1500);
+    }
 
-    const source = isSwapped ? targetCurr : primaryCurr;
-    const target = isSwapped ? primaryCurr : targetCurr;
+    toggle.addEventListener('change', async () => {
+      settings = { ...settings, enabled: Boolean(toggle.checked) };
+      await storage.saveSettings({ enabled: settings.enabled });
+      renderSiteCard();
+    });
 
-    calcSwapText.textContent = `${source} → ${target}`;
-    calcPrefix.textContent = getCurrencySymbol(source);
-  }
+    toggleSiteBtn.addEventListener('click', async () => {
+      if (siteState.kind !== 'web' || !siteState.domain) return;
+      const toggled = storage.toggleIgnoredDomain(siteState.domain, settings.ignoredSites);
+      settings = { ...settings, ignoredSites: toggled.ignoredSites };
+      await storage.saveSettings({ ignoredSites: toggled.ignoredSites });
+      renderSiteCard();
+    });
 
-  updateSwapDirectionUI();
-
-  calcSwapBtn.addEventListener('click', () => {
-    isSwapped = !isSwapped;
-    updateSwapDirectionUI();
-    recalcQuickCalc();
-  });
-
-  // Preset Buttons
-  presetPills.forEach(pill => {
-    pill.addEventListener('click', () => {
-      calcInput.value = pill.dataset.preset;
+    targetSelect.addEventListener('change', async () => {
+      const nextTarget = targetSelect.value || 'RUB';
+      settings = { ...settings, targetCurrency: nextTarget };
+      engine = converter.compile({ settings, rates: ratesData.rates });
+      syncBrandBadge();
+      await storage.saveSettings({ targetCurrency: nextTarget });
       recalcQuickCalc();
     });
-  });
 
-  // Clipboard Paste Button
-  calcPasteBtn.addEventListener('click', async () => {
-    try {
-      const text = await navigator.clipboard.readText();
-      if (text) {
-        calcInput.value = text.trim();
-        recalcQuickCalc();
-      }
-    } catch (e) {
-      calcInput.focus();
-    }
-  });
+    refreshBtn.addEventListener('click', () => {
+      info.textContent = i18n.t(lang, 'syncing');
+      refreshBtn.disabled = true;
+      if (syncIcon) syncIcon.classList.add('animate-spin');
 
-  // 1-Click Copy Result Button
-  let copyTimeout;
-  calcCopyBtn.addEventListener('click', () => {
-    const textToCopy = calcResult.textContent.trim();
-    if (!textToCopy || textToCopy === '—') return;
+      runtime.sendMessage({ action: 'refreshRates' }, async (/** @type {any} */ response) => {
+        const err = runtime.lastError;
+        refreshBtn.disabled = false;
+        if (syncIcon) syncIcon.classList.remove('animate-spin');
 
-    navigator.clipboard?.writeText?.(textToCopy);
-    copyBtnText.textContent = CurrencyI18n.getTranslation(lang, 'copied');
-    calcCopyBtn.classList.add('btn-secondary');
-    calcCopyBtn.classList.remove('btn-primary');
-
-    clearTimeout(copyTimeout);
-    copyTimeout = setTimeout(() => {
-      copyBtnText.textContent = CurrencyI18n.getTranslation(lang, 'copy');
-      calcCopyBtn.classList.add('btn-primary');
-      calcCopyBtn.classList.remove('btn-secondary');
-    }, 1500);
-  });
-
-  function recalcQuickCalc() {
-    const rawVal = calcInput.value.trim();
-    if (!rawVal) {
-      calcResult.textContent = '—';
-      return;
-    }
-
-    const amount = CurrencyEngine.parseNumber(rawVal);
-    if (isNaN(amount)) {
-      calcResult.textContent = '—';
-      return;
-    }
-
-    const targetCurr = targetCurrencySelect?.value || syncSettings.targetCurrency || 'RUB';
-    const defaultSource = targetCurr === 'USD' ? 'EUR' : 'USD';
-
-    let detected = CurrencyEngine.detectCurrency(rawVal, rawVal, symbolMap, syncSettings.assumeDollarIsUSD);
-
-    let fromCurr;
-    let toCurr;
-
-    if (isSwapped) {
-      fromCurr = targetCurr;
-      toCurr = detected && detected !== targetCurr ? detected : defaultSource;
-    } else {
-      fromCurr = detected || defaultSource;
-      toCurr = targetCurr;
-    }
-
-    const converted = CurrencyEngine.convert(amount, fromCurr, toCurr, localData.rates);
-
-    if (!isNaN(converted)) {
-      const formatted = CurrencyEngine.formatCurrency(converted, toCurr, {
-        rounding: syncSettings.rounding,
-        roundingDirection: syncSettings.roundingDirection,
-        thousandSeparator: syncSettings.thousandSeparator,
-        decimalSeparator: syncSettings.decimalSeparator,
-        smartThreshold: syncSettings.smartThreshold,
-        smartStyle: syncSettings.smartStyle,
-        language: lang
+        if (!err && response && response.success) {
+          ratesData = await storage.getRates();
+          engine = converter.compile({ settings, rates: ratesData.rates });
+          renderSyncStatus();
+          recalcQuickCalc();
+        } else {
+          info.textContent = i18n.t(lang, 'updateFailed');
+        }
       });
-      calcResult.textContent = formatted;
-    } else {
-      calcResult.textContent = '—';
+    });
+
+    optionsBtn.addEventListener('click', async () => {
+      await storage.setTargetOptionsTab('general');
+      if (runtime && typeof runtime.openOptionsPage === 'function') {
+        runtime.openOptionsPage();
+      }
+    });
+
+    calcSwapBtn.addEventListener('click', () => {
+      isSwapped = !isSwapped;
+      recalcQuickCalc();
+    });
+
+    for (const pill of Array.from(document.querySelectorAll('.preset-pill'))) {
+      pill.addEventListener('click', () => {
+        calcInput.value = pill.getAttribute('data-preset') || '';
+        recalcQuickCalc();
+      });
     }
+
+    calcPasteBtn.addEventListener('click', async () => {
+      try {
+        if (!clipboard || typeof clipboard.readText !== 'function') {
+          calcInput.focus();
+          return;
+        }
+        const text = await clipboard.readText();
+        if (text) {
+          calcInput.value = text.trim();
+          recalcQuickCalc();
+        }
+      } catch {
+        calcInput.focus();
+      }
+    });
+
+    calcCopyBtn.addEventListener('click', async () => {
+      const textToCopy = (calcResult.textContent || '').trim();
+      if (!textToCopy || textToCopy === '—') return;
+      try {
+        if (!clipboard || typeof clipboard.writeText !== 'function') {
+          throw new Error('Clipboard unavailable');
+        }
+        await clipboard.writeText(textToCopy);
+        flashCopyButton('copied', 'btn-secondary');
+      } catch {
+        flashCopyButton('copyFailed', 'btn-danger');
+      }
+    });
+
+    calcInput.addEventListener('input', recalcQuickCalc);
+
+    storage.onContentRelevantChange(async () => {
+      settings = await storage.getSettings();
+      toggle.checked = settings.enabled !== false;
+      renderSiteCard();
+    });
+
+    syncBrandBadge();
+    renderSiteCard();
+    renderSyncStatus();
+    recalcQuickCalc();
   }
 
-  calcInput.addEventListener('input', recalcQuickCalc);
-  recalcQuickCalc();
+  return Object.freeze({ initPopup, resolveActiveSite });
 });

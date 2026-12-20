@@ -2,22 +2,26 @@
 /** Service worker entry: wires Chrome events to CurrencyExt.rateService. */
 importScripts('../shared/currencies.js', '../shared/storage.js', 'rate_service.js');
 
-const service = globalThis.CurrencyExt.rateService.create({
-  fetch: (url, init) => fetch(url, init),
-  storage: globalThis.CurrencyExt.storage,
+const swExt = /** @type {any} */ (globalThis).CurrencyExt;
+const service = swExt.rateService.create({
+  fetch: (/** @type {string} */ url, /** @type {RequestInit | undefined} */ init) =>
+    fetch(url, init),
+  storage: swExt.storage,
   alarms: chrome.alarms,
   logger: console
 });
 
 chrome.runtime.onInstalled.addListener(() => {
-  service.onInstalled().catch((error) => console.warn('onInstalled failed', error));
+  service.onInstalled().catch((/** @type {unknown} */ error) => {
+    console.warn('onInstalled failed', error);
+  });
 });
 
 chrome.runtime.onStartup.addListener(() => {
-  globalThis.CurrencyExt.storage
+  swExt.storage
     .getSettings()
-    .then((settings) => service.setupAlarm(settings.refreshInterval))
-    .catch((error) => console.warn('onStartup failed', error));
+    .then((/** @type {any} */ settings) => service.setupAlarm(settings.refreshInterval))
+    .catch((/** @type {unknown} */ error) => console.warn('onStartup failed', error));
 });
 
 chrome.alarms.onAlarm.addListener((alarm) => {

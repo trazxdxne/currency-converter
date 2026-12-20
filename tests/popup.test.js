@@ -10,7 +10,9 @@ const I18n = require('../src/shared/i18n.js');
 
 const POPUP_HTML_PATH = path.join(__dirname, '..', 'src', 'popup', 'popup.html');
 
+/** @param {Record<string, any>} [initialSync] @param {Record<string, any>} [initialLocal] */
 function createFakeStorage(initialSync = {}, initialLocal = {}) {
+  /** @type {{ sync: Record<string, any>, local: Record<string, any> }} */
   const state = {
     sync: { ...initialSync },
     local: {
@@ -20,18 +22,24 @@ function createFakeStorage(initialSync = {}, initialLocal = {}) {
       ...initialLocal
     }
   };
+  /** @type {Set<any>} */
   const listeners = new Set();
+  /** @param {'sync' | 'local'} area */
   const makeArea = (area) => ({
+    /** @param {string | string[] | null} [keys] */
     async get(keys) {
       if (keys === null || keys === undefined) return { ...state[area] };
       const list = Array.isArray(keys) ? keys : [keys];
+      /** @type {Record<string, any>} */
       const out = {};
       for (const k of list) {
         if (k in state[area]) out[k] = state[area][k];
       }
       return out;
     },
+    /** @param {Record<string, any>} patch */
     async set(patch) {
+      /** @type {Record<string, any>} */
       const changes = {};
       for (const [k, v] of Object.entries(patch)) {
         changes[k] = { oldValue: state[area][k], newValue: v };
@@ -39,6 +47,7 @@ function createFakeStorage(initialSync = {}, initialLocal = {}) {
       }
       for (const fn of listeners) fn(changes, area);
     },
+    /** @param {string | string[]} keys */
     async remove(keys) {
       const list = Array.isArray(keys) ? keys : [keys];
       for (const k of list) delete state[area][k];
@@ -48,26 +57,28 @@ function createFakeStorage(initialSync = {}, initialLocal = {}) {
     sync: makeArea('sync'),
     local: makeArea('local'),
     onChanged: {
-      addListener: (fn) => listeners.add(fn),
-      removeListener: (fn) => listeners.delete(fn)
+      addListener: (/** @type {any} */ fn) => listeners.add(fn),
+      removeListener: (/** @type {any} */ fn) => listeners.delete(fn)
     }
   });
 }
 
+/** @param {Record<string, any>} [opts] */
 function mountPopup({
   sync = { language: 'en' },
   local = {},
   activeTabs = [{ id: 7, url: 'https://www.ebay.com/itm/42' }],
   pageDomainReply = null,
-  clipboardWrite = async () => {},
+  clipboardWrite = async (/** @type {string} */ _text) => {},
   clipboardRead = async () => '',
   refreshResponse = { success: true }
 } = {}) {
   const Popup = require('../src/popup/popup.js');
   const html = fs.readFileSync(POPUP_HTML_PATH, 'utf8');
-  const { document, window } = parseHTML(html);
+  const { document, window } = /** @type {any} */ (parseHTML(html));
   const storage = createFakeStorage(sync, local);
   let openedOptions = 0;
+  /** @type {{ message: string } | null} */
   let lastError = null;
 
   const runtime = {
@@ -77,7 +88,7 @@ function mountPopup({
     openOptionsPage() {
       openedOptions += 1;
     },
-    sendMessage(msg, cb) {
+    sendMessage(/** @type {any} */ msg, /** @type {any} */ cb) {
       if (msg.action === 'refreshRates') {
         if (refreshResponse instanceof Error) {
           lastError = { message: refreshResponse.message };
@@ -94,7 +105,7 @@ function mountPopup({
     async query() {
       return activeTabs;
     },
-    sendMessage(_tabId, msg, cb) {
+    sendMessage(/** @type {number} */ _tabId, /** @type {any} */ msg, /** @type {any} */ cb) {
       if (msg.action === 'getPageDomain') {
         if (pageDomainReply instanceof Error || pageDomainReply === null) {
           lastError = { message: 'No receiving end' };
@@ -171,7 +182,10 @@ describe('CurrencyExt.popup - Per-Site Pause Card & Permission-Trimmed Navigatio
       pageDomainReply: 'smile.amazon.com'
     });
     await fallbackCtx.init();
-    assert.equal(fallbackCtx.document.getElementById('currentSiteDomain').textContent, 'smile.amazon.com');
+    assert.equal(
+      fallbackCtx.document.getElementById('currentSiteDomain').textContent,
+      'smile.amazon.com'
+    );
     assert.equal(fallbackCtx.document.getElementById('currentSiteBadge').textContent, 'Paused');
 
     const sysCtx = mountPopup({
@@ -181,6 +195,21 @@ describe('CurrencyExt.popup - Per-Site Pause Card & Permission-Trimmed Navigatio
     await sysCtx.init();
     assert.equal(sysCtx.document.getElementById('currentSiteBadge').textContent, 'Not Supported');
     assert.equal(sysCtx.document.getElementById('toggleSiteBtn').disabled, true);
+
+    const noReceiverCtx = mountPopup({
+      sync: { language: 'en' },
+      activeTabs: [{ id: 99 }],
+      pageDomainReply: null
+    });
+    await noReceiverCtx.init();
+    assert.equal(
+      noReceiverCtx.document.getElementById('currentSiteBadge').textContent,
+      'Not Supported'
+    );
+    assert.deepEqual(await sysCtx.Popup.resolveActiveSite(null, null, sysCtx.storage), {
+      kind: 'system',
+      domain: null
+    });
   });
 
   it('opens Options via runtime.openOptionsPage() after storing transient tab key', async () => {
@@ -217,7 +246,7 @@ describe('CurrencyExt.popup - Quick Calculator Multipliers, Awaited Copy & Error
     let copiedText = null;
     const okCtx = mountPopup({
       sync: { language: 'en' },
-      clipboardWrite: async (text) => {
+      clipboardWrite: async (/** @type {string} */ text) => {
         copiedText = text;
       }
     });
@@ -240,6 +269,66 @@ describe('CurrencyExt.popup - Quick Calculator Multipliers, Awaited Copy & Error
     await new Promise((r) => setTimeout(r, 15));
 
     assert.equal(failCtx.document.getElementById('copyBtnText').textContent, 'Failed');
-    assert.equal(failCtx.document.getElementById('lastUpdated').textContent, 'Failed to update rates');
+    assert.equal(
+      failCtx.document.getElementById('lastUpdated').textContent,
+      'Failed to update rates'
+    );
+  });
+
+  it('handles global toggle, target currency switch, presets, paste, and successful rate refresh', async () => {
+    const ctx = mountPopup({
+      sync: { language: 'en', targetCurrency: 'RUB', enabled: true },
+      local: { lastUpdated: 0 },
+      clipboardRead: async () => '  250 EUR  ',
+      refreshResponse: { success: true }
+    });
+    const selectProto = Object.getPrototypeOf(ctx.document.createElement('select'));
+    if (!Object.getOwnPropertyDescriptor(selectProto, 'value')?.set) {
+      Object.defineProperty(selectProto, 'value', {
+        configurable: true,
+        get() {
+          return this.querySelector('option[selected]')?.getAttribute('value') ?? '';
+        },
+        set(v) {
+          I18n.setSelectValue(this, v);
+        }
+      });
+    }
+
+    await ctx.init();
+    assert.equal(ctx.document.getElementById('lastUpdated').textContent, 'Never updated');
+
+    // Global toggle off updates site badge to Disabled globally
+    const toggle = ctx.document.getElementById('toggleEnabled');
+    toggle.checked = false;
+    toggle.dispatchEvent(new ctx.window.Event('change'));
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(ctx.document.getElementById('currentSiteBadge').textContent, 'Disabled globally');
+
+    // Target currency switch updates brand badge and recalculates
+    const targetSelect = ctx.document.getElementById('popupTargetCurrency');
+    targetSelect.value = 'USD';
+    targetSelect.dispatchEvent(new ctx.window.Event('change'));
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(ctx.document.getElementById('brandBadge').textContent, '$');
+
+    // Preset pill and paste button
+    ctx.document.querySelector('.preset-pill[data-preset="25"]').click();
+    assert.equal(ctx.document.getElementById('calcInput').value, '25');
+
+    ctx.document.getElementById('calcPasteBtn').click();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(ctx.document.getElementById('calcInput').value, '250 EUR');
+
+    // Empty input resets result to dash
+    ctx.document.getElementById('calcInput').value = '';
+    ctx.document.getElementById('calcInput').dispatchEvent(new ctx.window.Event('input'));
+    assert.equal(ctx.document.getElementById('calcResult').textContent, '—');
+
+    // Refresh rates success path
+    await ctx.storage.saveRates({ ...Currencies.FALLBACK_RATES, USD: 1, RUB: 95 }, 'public_api');
+    ctx.document.getElementById('refreshBtn').click();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.match(ctx.document.getElementById('lastUpdated').textContent, /just now/i);
   });
 });
