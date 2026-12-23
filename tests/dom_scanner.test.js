@@ -1,6 +1,6 @@
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
-const { parseHTML } = require('linkedom');
+const { JSDOM } = require('jsdom');
 const Converter = require('../src/shared/converter.js');
 const DomScanner = require('../src/content/dom_scanner.js');
 
@@ -23,7 +23,7 @@ function engineFor(settings = {}) {
 
 /** @param {string} body @returns {any} */
 function makeDom(body) {
-  return parseHTML(`<!doctype html><html><body>${body}</body></html>`).document;
+  return new JSDOM(`<!doctype html><html><body>${body}</body></html>`).window.document;
 }
 
 function fakeScheduler() {

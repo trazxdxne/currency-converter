@@ -69,7 +69,7 @@ npm run build   # собирает готовое MV3-расширение в di
 ```bash
 npm install
 npm run build          # сборка Popup/Options (Vite + React + SmoothUI) в dist/
-npm test               # юнит- и DOM-тесты ядра (node:test + linkedom)
+npm test               # юнит- и DOM-тесты ядра (node:test + jsdom)
 npm run test:coverage  # пороги: 85% lines/functions, 80% branches
 npm run test:ui        # компонентные тесты SmoothUI UI (Vitest + RTL)
 npm run typecheck      # tsc --noEmit (tsconfig.json + tsconfig.ui.json)

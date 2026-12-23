@@ -1,3 +1,12 @@
+import {
+  ArrowLeftRight,
+  Calculator,
+  ClipboardPaste,
+  Globe,
+  RefreshCw,
+  Settings
+} from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import Alert from '@/components/smoothui/alert';
 import Badge, { StatusDot } from '@/components/smoothui/badge';
 import ButtonCopy from '@/components/smoothui/button-copy';
@@ -15,26 +24,17 @@ import {
   type ActiveSiteState,
   type ClipboardPort,
   type ExtensionSettings,
-  type RateErrorInfo,
-  type RatesRecord,
-  type RuntimePort,
-  type StorageApi,
-  type TabsPort,
   getBrowserClipboard,
   getChromeRuntime,
   getChromeTabs,
   getCurrencyExt,
-  resolveActiveSite
+  type RateErrorInfo,
+  type RatesRecord,
+  type RuntimePort,
+  resolveActiveSite,
+  type StorageApi,
+  type TabsPort
 } from '@/ui/lib/ext';
-import {
-  ArrowLeftRight,
-  Calculator,
-  ClipboardPaste,
-  Globe,
-  RefreshCw,
-  Settings
-} from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
 
 const PRESET_AMOUNTS = ['25', '50', '100', '499'] as const;
 

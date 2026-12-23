@@ -69,7 +69,7 @@ Modules sit under `globalThis.CurrencyExt` (`src/shared/`: `currencies`, `provid
 ```bash
 npm install
 npm run build          # builds Popup/Options (Vite + React + SmoothUI) into dist/
-npm test               # core unit & DOM tests (node:test + linkedom)
+npm test               # core unit & DOM tests (node:test + jsdom)
 npm run test:coverage  # thresholds: 85% lines/functions, 80% branches
 npm run test:ui        # SmoothUI component tests (Vitest + RTL)
 npm run typecheck      # tsc --noEmit (tsconfig.json + tsconfig.ui.json)

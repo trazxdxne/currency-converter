@@ -1,3 +1,4 @@
+import { Eye, Monitor, Moon, Sun } from 'lucide-react';
 import NotchedOption from '@/components/smoothui/notched-option';
 import { CurrencyCombobox, type CurrencyComboboxOption } from '@/ui/components/CurrencyCombobox';
 import { SegmentedControl } from '@/ui/components/SegmentedControl';
@@ -10,7 +11,6 @@ import type {
   LanguageCode,
   ThemeMode
 } from '@/ui/lib/ext';
-import { Eye, Monitor, Moon, Sun } from 'lucide-react';
 
 export interface GeneralTabProps {
   settings: ExtensionSettings;

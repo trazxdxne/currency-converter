@@ -1,3 +1,5 @@
+import { Type } from 'lucide-react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { SegmentedControl } from '@/ui/components/SegmentedControl';
 import { SettingsCard } from '@/ui/components/SettingsCard';
 import type {
@@ -7,8 +9,6 @@ import type {
   RoundingMode,
   SmartStyle
 } from '@/ui/lib/ext';
-import { Type } from 'lucide-react';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 
 export interface FormattingTabProps {
   settings: ExtensionSettings;

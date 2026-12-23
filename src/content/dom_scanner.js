@@ -231,7 +231,7 @@
     /** @param {any} textNode */
     function processTextNode(textNode) {
       const value = textNode.nodeValue;
-      if (!value || !value.trim() || processed.get(textNode) === value) return;
+      if (!value?.trim() || processed.get(textNode) === value) return;
       processed.set(textNode, value);
       if (isInsideExcluded(textNode) || !textNode.parentNode) return;
       /** @type {ReturnType<typeof siblingCurrency>} */
@@ -302,7 +302,7 @@
 
     /** @param {any} node */
     function hideSibling(node) {
-      if (!node || !node.parentNode) return;
+      if (!node?.parentNode) return;
       if (node.nodeType === TEXT) {
         const span = document.createElement('span');
         span.setAttribute('data-cur-sibling-hidden', 'true');

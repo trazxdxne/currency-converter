@@ -1,3 +1,5 @@
+import { Coins, Plus, SlidersHorizontal, Sparkles, Trash2 } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import {
   CollapsiblePanel,
   CollapsibleRoot,
@@ -23,8 +25,6 @@ import type {
   ExtensionSettings,
   I18nApi
 } from '@/ui/lib/ext';
-import { Coins, Plus, SlidersHorizontal, Sparkles, Trash2 } from 'lucide-react';
-import { useMemo, useState } from 'react';
 
 const POPULAR_CODES = ['USD', 'EUR', 'GBP', 'CNY'] as const;
 

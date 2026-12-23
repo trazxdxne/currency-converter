@@ -784,7 +784,7 @@
       theme = 'system',
       rootDoc = typeof document !== 'undefined' ? document : null
     ) {
-      if (!rootDoc || !rootDoc.body) return;
+      if (!rootDoc?.body) return;
       const body = rootDoc.body;
       const docEl = rootDoc.documentElement;
       const prevCleanup = themeCleanups.get(rootDoc);

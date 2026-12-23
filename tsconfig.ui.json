@@ -32,8 +32,8 @@
     "src/options/**/*.ts",
     "src/options/**/*.tsx",
     "tests/ui/**/*",
-    "vite.config.ts",
-    "vitest.config.ts"
+    "vite.config.mts",
+    "vitest.config.mts"
   ],
   "exclude": ["node_modules", "dist"]
 }

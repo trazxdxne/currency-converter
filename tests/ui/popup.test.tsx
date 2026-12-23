@@ -1,10 +1,10 @@
-import { TooltipProvider } from '@/components/smoothui/tooltip';
-import { PopupApp } from '@/popup/PopupApp';
-import { type RuntimePort, type StorageApi, type TabsPort, getCurrencyExt } from '@/ui/lib/ext';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MotionConfig } from 'motion/react';
 import { describe, expect, it, vi } from 'vitest';
+import { TooltipProvider } from '@/components/smoothui/tooltip';
+import { PopupApp } from '@/popup/PopupApp';
+import { getCurrencyExt, type RuntimePort, type StorageApi, type TabsPort } from '@/ui/lib/ext';
 
 const ext = getCurrencyExt();
 const { currencies } = ext;

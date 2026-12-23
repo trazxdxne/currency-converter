@@ -5,7 +5,7 @@
  */
 (() => {
   const ns = /** @type {any} */ (globalThis).CurrencyExt;
-  if (!ns || !ns.storage || !ns.converter || !ns.domScanner) return;
+  if (!ns?.storage || !ns.converter || !ns.domScanner) return;
   const { storage, converter, domScanner } = ns;
 
   /** @type {ReturnType<typeof domScanner.create> | null} */

@@ -26,7 +26,7 @@ export function LiveSandbox({ value, onChange, engine, settings, i18n }: LiveSan
     return result.ok ? result.preview : rawText;
   })();
 
-  const isMutedPreview = Boolean(!result || !result.ok || (result.ok && result.filteredByMinimum));
+  const isMutedPreview = Boolean(!result?.ok || (result.ok && result.filteredByMinimum));
 
   const srcText = (() => {
     if (!rawText || !result) return '—';
@@ -41,7 +41,7 @@ export function LiveSandbox({ value, onChange, engine, settings, i18n }: LiveSan
   })();
 
   const targetText = (() => {
-    if (!rawText || !result || !result.ok) return '—';
+    if (!rawText || !result?.ok) return '—';
     if (result.filteredByMinimum) {
       return i18n.t(lang, 'sandboxBelowMinimum', { min: settings.minimumAmount });
     }
