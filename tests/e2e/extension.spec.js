@@ -208,15 +208,14 @@ test.describe('Unpacked MV3 Extension E2E', () => {
     await expect(shopPage.locator('#usdItem .cur-conv-rub')).toContainText('9 000 ₽');
     await expect(shopPage.locator('#dynamicDeal .cur-conv-rub')).toContainText('1 800 ₽');
 
-    // 3. Options Currencies & Detection Rules (bare "$" selector + minimumAmount)
+    // 3. Options Currencies & Detection Rules (bare "$" selector + target-currency minimumAmount)
     const optionsPage = await context.newPage();
     await optionsPage.goto(`chrome-extension://${extensionId}/src/options/options.html`);
 
     await optionsPage.locator('#tab-currencies').click();
+    await expect(optionsPage.locator('#minimumAmountUnit')).toHaveText('₽');
     await optionsPage.getByRole('button', { name: /^(Off|Откл\.)$/ }).click();
-    await expect(optionsPage.locator('#dollarMappingExample')).toContainText(
-      /Explicit only|Только явные/
-    );
+    await expect(optionsPage.locator('#dollarMappingExample')).toContainText(/US\$, C\$, A\$, USD/);
     await expect(shopPage.locator('#usdItem .cur-conv-wrap')).toHaveCount(0);
 
     await optionsPage.getByRole('button', { name: 'CAD', exact: true }).click();
@@ -224,20 +223,20 @@ test.describe('Unpacked MV3 Extension E2E', () => {
     await optionsPage.getByRole('button', { name: 'USD', exact: true }).click();
     await expect(shopPage.locator('#usdItem .cur-conv-rub')).toContainText('9 000 ₽');
 
-    const minInput = optionsPage.locator('#minimumAmount, input[inputmode="numeric"]').first();
-    await minInput.fill('50');
+    // minimumAmount=5000 RUB skips $20 (1 800 RUB) and keeps $100 (9 000 RUB)
+    const minInput = optionsPage.locator('#minimumAmount');
+    await minInput.fill('5000');
     await minInput.blur();
     await expect(optionsPage.locator('#optionsSaveIndicator')).toHaveAttribute(
       'data-state',
       'saved'
     );
 
-    // $20 flash deal is below minimumAmount=50 and reverts on shopPage, while $100 stays converted
     await expect(shopPage.locator('#dynamicDeal .cur-conv-wrap')).toHaveCount(0);
     await expect(shopPage.locator('#usdItem .cur-conv-rub')).toContainText('9 000 ₽');
 
-    // Masked local-only API key secret under a keyed provider preset (Tab 4: Sites & APIs)
-    await optionsPage.locator('#tab-sites').click();
+    // Masked local-only API key secret under a keyed provider preset (Tab 5: Rates)
+    await optionsPage.locator('#tab-rates').click();
     await optionsPage.locator('#rateProvider').click();
     await optionsPage.getByRole('option', { name: 'OpenExchangeRates' }).click();
     const appIdInput = optionsPage.locator('#appId');
@@ -263,22 +262,25 @@ test.describe('Unpacked MV3 Extension E2E', () => {
     expect(storageSnapshot.localAppId).toBe('e2e-local-app-id');
     expect(storageSnapshot.secretOxr).toBe('e2e-local-app-id');
 
-    // Custom API builder toggles cleanly
+    // Custom API builder toggles cleanly with single Test action
     await optionsPage.locator('#rateProvider').click();
     await optionsPage
       .getByRole('option', { name: /Custom HTTPS JSON API|Свой HTTPS JSON API/ })
       .click();
     await expect(optionsPage.locator('#customApiBuilder')).toBeVisible();
+    await expect(optionsPage.locator('#testProviderBtn')).toHaveCount(0);
     await optionsPage.locator('#rateProvider').click();
-    await optionsPage.getByRole('option', { name: /Auto Chain|Автовыбор/ }).click();
+    await optionsPage.getByRole('option', { name: /Auto chain|Автовыбор/ }).click();
     await expect(optionsPage.locator('#customApiBuilder')).toBeHidden();
 
     // Dynamic version badge matches manifest v3.0.0
     await expect(optionsPage.locator('#optionsVersionBadge')).toHaveText('v3.0.0');
     await expect(popupPage.locator('#versionBadge')).toHaveText('v3.0.0');
 
-    // Tab 2 Currencies: All (enables AMD with hardware filter), Clear ([]), and Reset (15 defaults)
+    // Tab 2 Currencies: lower minimumAmount back to 0, then All (enables AMD with hardware filter), Clear ([]), and Reset (15 defaults)
     await optionsPage.locator('#tab-currencies').click();
+    await optionsPage.locator('#minimumAmount').fill('0');
+    await optionsPage.locator('#minimumAmount').blur();
     await optionsPage.locator('#presetAllBtn').click();
     await expect(shopPage.locator('#amdValidItem .cur-conv-rub')).toContainText('900 ₽');
     await expect(shopPage.locator('#amdCpuItem .cur-conv-wrap')).toHaveCount(0);

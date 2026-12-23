@@ -1,8 +1,10 @@
 import { Type } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import MotionSwitch from '@/components/smoothui/motion-switch';
 import { SegmentedControl } from '@/ui/components/SegmentedControl';
 import { SettingsCard } from '@/ui/components/SettingsCard';
 import type {
+  CompiledEngine,
   ExtensionSettings,
   I18nApi,
   RoundingDirection,
@@ -12,13 +14,17 @@ import type {
 
 export interface FormattingTabProps {
   settings: ExtensionSettings;
+  engine: CompiledEngine;
   i18n: I18nApi;
   onPatch: (patch: Partial<ExtensionSettings>) => void;
 }
 
-export function FormattingTab({ settings, i18n, onPatch }: FormattingTabProps) {
+export function FormattingTab({ settings, engine, i18n, onPatch }: FormattingTabProps) {
   const lang = settings.language || 'ru';
   const reduced = useReducedMotion();
+
+  const sampleNumber = settings.rounding === 'smart' ? 154320.5 : 12345.67;
+  const formattedSample = engine.formatAmount(sampleNumber);
 
   const handleThousandChange = (next: string) => {
     const patch: Partial<ExtensionSettings> = { thousandSeparator: next };
@@ -45,6 +51,21 @@ export function FormattingTab({ settings, i18n, onPatch }: FormattingTabProps) {
       <SettingsCard
         icon={<Type className="size-4" aria-hidden="true" />}
         title={i18n.t(lang, 'roundingLogic')}
+        headerAction={
+          <div className="flex items-center gap-2 rounded-lg border border-border bg-secondary/50 px-2.5 py-1">
+            <span className="text-[11px] text-muted-foreground">
+              {i18n.t(lang, 'formatLiveSampleLabel')}
+            </span>
+            <span
+              id="formatLiveSample"
+              className="overflow-hidden font-mono font-semibold text-foreground text-xs tabular-nums"
+            >
+              <MotionSwitch preset="drum" scene={formattedSample}>
+                <span>{formattedSample}</span>
+              </MotionSwitch>
+            </span>
+          </div>
+        }
       >
         <div className="flex flex-col gap-1.5">
           <span className="font-semibold text-foreground text-xs">
@@ -64,22 +85,35 @@ export function FormattingTab({ settings, i18n, onPatch }: FormattingTabProps) {
           />
         </div>
 
-        <div className="flex flex-col gap-1.5">
-          <span className="font-semibold text-foreground text-xs">
-            {i18n.t(lang, 'roundingDirLabel')}
-          </span>
-          <SegmentedControl<RoundingDirection>
-            value={settings.roundingDirection}
-            fullWidth
-            aria-label={i18n.t(lang, 'roundingDirLabel')}
-            onValueChange={(next) => onPatch({ roundingDirection: next })}
-            options={[
-              { value: 'round', label: i18n.t(lang, 'roundShortMath') },
-              { value: 'up', label: i18n.t(lang, 'roundShortUp') },
-              { value: 'down', label: i18n.t(lang, 'roundShortDown') }
-            ]}
-          />
-        </div>
+        <AnimatePresence initial={false}>
+          {settings.rounding !== 'none' && (
+            <motion.div
+              id="roundingDirRow"
+              initial={reduced ? false : { opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={reduced ? { opacity: 0 } : { opacity: 0, height: 0 }}
+              transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }}
+              className="overflow-hidden"
+            >
+              <div className="flex flex-col gap-1.5 pt-1">
+                <span className="font-semibold text-foreground text-xs">
+                  {i18n.t(lang, 'roundingDirLabel')}
+                </span>
+                <SegmentedControl<RoundingDirection>
+                  value={settings.roundingDirection}
+                  fullWidth
+                  aria-label={i18n.t(lang, 'roundingDirLabel')}
+                  onValueChange={(next) => onPatch({ roundingDirection: next })}
+                  options={[
+                    { value: 'round', label: i18n.t(lang, 'roundShortMath') },
+                    { value: 'up', label: i18n.t(lang, 'roundShortUp') },
+                    { value: 'down', label: i18n.t(lang, 'roundShortDown') }
+                  ]}
+                />
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         <AnimatePresence initial={false}>
           {settings.rounding === 'smart' && (

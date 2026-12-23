@@ -492,7 +492,7 @@
       const converted = convert(amount, from, to, env.rates);
       if (!Number.isFinite(converted)) return { ok: false, reason: 'no_rate', from, to };
       const formatted = formatCurrency(converted, to, env.settings);
-      const filteredByMinimum = !ignore && amount < env.settings.minimumAmount;
+      const filteredByMinimum = !ignore && converted < env.settings.minimumAmount;
       let preview = `${text} (${formatted})`;
       if (filteredByMinimum) preview = text;
       else if (env.settings.displayMode === 'replace') preview = formatted;
@@ -528,15 +528,18 @@
         return { ok: false, reason: 'invalid_input' };
       }
       if (!found && !ignore) return { ok: false, reason: 'no_currency' };
-      if (found && !ignore && !env.isEnabled(found.code)) {
-        return { ok: false, reason: 'disabled_currency', from: found.code };
-      }
       const explicitDefault =
         typeof opts.defaultSource === 'string'
           ? Currencies.normalizeCurrencyCode(opts.defaultSource)
           : null;
       const fallbackSource = explicitDefault || (env.target === 'USD' ? 'EUR' : 'USD');
       const source = found ? found.code : fallbackSource;
+      if (!ignore && !opts.swapped && source === env.target) {
+        return { ok: false, reason: 'same_currency', from: source, to: env.target };
+      }
+      if (found && !ignore && !env.isEnabled(found.code)) {
+        return { ok: false, reason: 'disabled_currency', from: found.code };
+      }
       return finishEvaluation(cand, source, text, ignore, Boolean(opts.swapped), env);
     }
 
@@ -610,10 +613,10 @@
       function buildMatch(cand, from, source, text, symbol) {
         if (from === target) return null;
         const amount = parseNumber(cand.numberText, from) * parseMultiplier(cand.multiplier);
-        if (!Number.isFinite(amount) || amount <= 0 || amount < settings.minimumAmount) return null;
+        if (!Number.isFinite(amount) || amount <= 0) return null;
         if (source === 'table' && failsImplicitGuards(text, cand, amount)) return null;
         const converted = convert(amount, from, target, rates);
-        if (!Number.isFinite(converted)) return null;
+        if (!Number.isFinite(converted) || converted < settings.minimumAmount) return null;
         const match = {
           text: text.slice(cand.start, cand.end),
           amount,

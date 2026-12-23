@@ -138,8 +138,8 @@ function renderPopup({
   };
 }
 
-describe('PopupApp (SmoothUI)', () => {
-  it('syncs Current Website Pause/Resume card two-way with ignoredSites and dynamic version badge', async () => {
+describe('PopupApp (SmoothUI UX)', () => {
+  it('syncs Current site Pause/Resume card two-way with ignoredSites and dynamic version badge', async () => {
     const user = userEvent.setup();
     const ctx = renderPopup({
       sync: { language: 'en', ignoredSites: [] },
@@ -174,7 +174,7 @@ describe('PopupApp (SmoothUI)', () => {
     expect(ctx.container.querySelector('#currentSiteBadge')?.textContent).toContain('Active');
   });
 
-  it('falls back to getPageDomain when tab.url is omitted and disables pause on system tabs', async () => {
+  it('shows compact one-line notice on system tabs without a disabled Pause button and falls back to getPageDomain', async () => {
     const fallbackCtx = renderPopup({
       sync: { language: 'en', ignoredSites: ['amazon.com'] },
       activeTabs: [{ id: 12 } as chrome.tabs.Tab],
@@ -196,15 +196,14 @@ describe('PopupApp (SmoothUI)', () => {
       activeTabs: [{ id: 1, url: 'chrome://extensions/' } as chrome.tabs.Tab]
     });
     await waitFor(() => {
-      expect(sysCtx.container.querySelector('#currentSiteBadge')?.textContent).toContain(
-        'Not Supported'
+      expect(sysCtx.container.querySelector('#currentSiteHint')?.textContent).toMatch(
+        /unavailable/i
       );
     });
-    expect(sysCtx.container.querySelector('#toggleSiteBtn')).toBeDisabled();
-    expect(sysCtx.container.querySelector('#currentSiteHint')).toBeInTheDocument();
+    expect(sysCtx.container.querySelector('#toggleSiteBtn')).not.toBeInTheDocument();
   });
 
-  it('opens Options via runtime.openOptionsPage with transient tab key', async () => {
+  it('opens Options General and Rates tabs via runtime.openOptionsPage', async () => {
     const user = userEvent.setup();
     const ctx = renderPopup({ sync: { language: 'en' } });
 
@@ -218,10 +217,10 @@ describe('PopupApp (SmoothUI)', () => {
 
     await user.click(ctx.container.querySelector('#rateSource') as HTMLButtonElement);
     expect(ctx.openOptionsPage).toHaveBeenCalledTimes(2);
-    expect(await ctx.storage.consumeTargetOptionsTab()).toBe('sites');
+    expect(await ctx.storage.consumeTargetOptionsTab()).toBe('rates');
   });
 
-  it('evaluates multipliers ($1.5k), swap direction, presets, and source currency picker', async () => {
+  it('strips typed currency tokens into explicit From selector, removes presets, swaps cleanly, and disables Copy when empty', async () => {
     const user = userEvent.setup();
     const ctx = renderPopup({
       sync: { language: 'en', targetCurrency: 'RUB', rounding: '0' }
@@ -231,15 +230,25 @@ describe('PopupApp (SmoothUI)', () => {
       expect(ctx.container.querySelector('#calcInput')).toBeInTheDocument();
     });
 
+    // No preset pills exist anymore
+    expect(ctx.container.querySelectorAll('.preset-pill').length).toBe(0);
+
+    // From button displays both symbol and ISO code
+    expect(ctx.container.querySelector('#calcSourceCurrency')?.textContent).toContain('USD');
+
     const input = ctx.container.querySelector('#calcInput') as HTMLInputElement;
     await user.clear(input);
-    await user.type(input, '$1.5k');
+    expect(ctx.container.querySelector('#calcCopyBtn')).toBeDisabled();
 
+    await user.type(input, '$1.5k');
+    // "$" is stripped cleanly so input holds "1.5k" and From stays USD
+    expect(input.value).toBe('1.5k');
     expect(ctx.container.querySelector('#calcResult [aria-hidden="false"]')?.textContent).toBe(
       '135 000 ₽'
     );
     expect(ctx.container.querySelector('#calcRateHint')?.textContent).toBe('1 USD = 90.00 RUB');
 
+    // Swapping converts 9000 RUB -> USD cleanly
     await user.click(ctx.container.querySelector('#calcSwapBtn') as HTMLButtonElement);
     await user.clear(input);
     await user.type(input, '9000');
@@ -249,24 +258,15 @@ describe('PopupApp (SmoothUI)', () => {
       '$100'
     );
 
-    // Preset pill updates input
-    await user.click(
-      ctx.container.querySelector('.preset-pill[data-preset="25"]') as HTMLButtonElement
-    );
-    expect(input.value).toBe('25');
-
-    // Picking EUR from interactive source currency combobox switches bare number source to EUR
+    // Picking EUR from From combobox changes pair unambiguously
     const sourceTrigger = ctx.container.querySelector('#calcSourceCurrency') as HTMLButtonElement;
     await user.click(sourceTrigger);
     const eurOption = await screen.findByText('Euro');
     await user.click(eurOption);
-    expect(ctx.container.querySelector('#calcSwapText')?.textContent).toBe('EUR → RUB');
-    expect(ctx.container.querySelector('#calcResult [aria-hidden="false"]')?.textContent).toBe(
-      '2 500 ₽'
-    );
+    expect(ctx.container.querySelector('#calcSwapText')?.textContent).toBe('EUR → USD');
   });
 
-  it('handles awaited clipboard copy/paste, target currency switch, global toggle, and sync errors', async () => {
+  it('shows compact global-off strip with Turn on button, strips pasted currency tokens, and displays sync errors', async () => {
     const user = userEvent.setup();
     const writeMock = vi.fn(async () => {});
     const readMock = vi.fn(async () => '  250 EUR  ');
@@ -279,7 +279,7 @@ describe('PopupApp (SmoothUI)', () => {
     });
 
     await waitFor(() => {
-      expect(ctx.container.querySelector('#lastUpdated')?.textContent).toBe('Never updated');
+      expect(ctx.container.querySelector('#lastUpdated')?.textContent).toMatch(/not refreshed/i);
     });
 
     await user.click(ctx.container.querySelector('#calcCopyBtn') as HTMLButtonElement);
@@ -289,15 +289,21 @@ describe('PopupApp (SmoothUI)', () => {
 
     await user.click(ctx.container.querySelector('#calcPasteBtn') as HTMLButtonElement);
     await waitFor(() => {
-      expect((ctx.container.querySelector('#calcInput') as HTMLInputElement).value).toBe('250 EUR');
+      expect((ctx.container.querySelector('#calcInput') as HTMLInputElement).value).toBe('250');
+      expect(ctx.container.querySelector('#calcSwapText')?.textContent).toBe('EUR → RUB');
     });
 
-    // Global toggle off updates site badge to Disabled globally
+    // Global toggle off replaces site card with compact globalOffStrip + Turn on button
     await user.click(ctx.container.querySelector('#toggleEnabled') as HTMLButtonElement);
     await waitFor(() => {
-      expect(ctx.container.querySelector('#currentSiteBadge')?.textContent).toContain(
-        'Disabled globally'
-      );
+      expect(ctx.container.querySelector('#globalOffStrip')).toBeInTheDocument();
+    });
+    expect(ctx.container.querySelector('#toggleSiteBtn')).not.toBeInTheDocument();
+
+    // Clicking Turn on restores site card
+    await user.click(ctx.container.querySelector('#turnOnBtn') as HTMLButtonElement);
+    await waitFor(() => {
+      expect(ctx.container.querySelector('#currentSiteCard')).toBeInTheDocument();
     });
 
     // Refresh success path
@@ -308,16 +314,8 @@ describe('PopupApp (SmoothUI)', () => {
     });
     expect(ctx.container.querySelector('#rateAttributionLink')).not.toBeInTheDocument();
 
-    // Target currency combobox switch
-    await user.click(ctx.container.querySelector('#popupTargetCurrency') as HTMLButtonElement);
-    const usdOption = await screen.findByText('US Dollar');
-    await user.click(usdOption);
-    await waitFor(async () => {
-      expect((await ctx.storage.getSettings()).targetCurrency).toBe('USD');
-    });
-    ctx.unmount();
-
     // Sync failure shows Alert banner
+    ctx.unmount();
     const failCtx = renderPopup({
       sync: { language: 'en' },
       refreshResponse: { success: false, error: 'timeout' }
