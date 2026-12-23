@@ -255,6 +255,19 @@ describe('CurrencyExt.storage - Domain Boundary Matching & Per-Site Toggle', () 
     });
     assert.equal(StorageModule.normalizeSettingsRecord({ separator: ',' }).thousandSeparator, ',');
     assert.equal(StorageModule.normalizeSettingsRecord({ separator: ' ' }).thousandSeparator, ' ');
+    assert.equal(StorageModule.normalizeSettingsRecord({}).dollarCurrency, 'USD');
+    assert.equal(
+      StorageModule.normalizeSettingsRecord({ assumeDollarIsUSD: false }).dollarCurrency,
+      'none'
+    );
+    assert.equal(
+      StorageModule.normalizeSettingsRecord({ dollarCurrency: 'CAD' }).assumeDollarIsUSD,
+      true
+    );
+    assert.equal(
+      StorageModule.normalizeSettingsRecord({ dollarCurrency: 'none' }).assumeDollarIsUSD,
+      false
+    );
   });
 
   it('falls back safely to defaults when storage port throws', async () => {

@@ -128,6 +128,7 @@
       smartStyle: 'classic',
       language: 'ru',
       displayMode: 'append',
+      dollarCurrency: 'USD',
       assumeDollarIsUSD: true,
       minimumAmount: 0,
       enabledCurrencies: null,
@@ -150,6 +151,18 @@
       }
       const target = Currencies.normalizeCurrencyCode(String(merged.targetCurrency));
       merged.targetCurrency = target || 'RUB';
+      const rawDollar = raw?.dollarCurrency;
+      if (
+        rawDollar === 'USD' ||
+        rawDollar === 'CAD' ||
+        rawDollar === 'AUD' ||
+        rawDollar === 'none'
+      ) {
+        merged.dollarCurrency = rawDollar;
+      } else {
+        merged.dollarCurrency = merged.assumeDollarIsUSD === false ? 'none' : 'USD';
+      }
+      merged.assumeDollarIsUSD = merged.dollarCurrency !== 'none';
       merged.minimumAmount = Math.max(0, toFiniteNumber(merged.minimumAmount, 0));
       merged.smartThreshold = toFiniteNumber(merged.smartThreshold, 100000);
       if (!Array.isArray(merged.customCurrencies)) merged.customCurrencies = [];
@@ -316,8 +329,13 @@
       /** @type {Map<string, string>} */
       const map = new Map();
       const allowed = (/** @type {string} */ code) => enabled === null || enabled.has(code);
+      const dollarTarget = settings.dollarCurrency;
       for (const [token, code] of Object.entries(Currencies.DEFAULT_SYMBOL_MAP)) {
-        if (token === '$' && !settings.assumeDollarIsUSD) continue;
+        if (token === '$') {
+          if (dollarTarget === 'none') continue;
+          if (allowed(dollarTarget)) map.set('$', dollarTarget);
+          continue;
+        }
         if (allowed(String(code))) map.set(token.toLowerCase(), String(code));
       }
       for (const item of settings.customCurrencies) {
@@ -404,22 +422,36 @@
 
     /**
      * @param {(code: string) => boolean} isEnabled
-     * @param {boolean} assumeDollar
+     * @param {string} dollarCurrency
      * @returns {Record<string, RegExp[]>}
      */
-    function buildHeaderMatchers(isEnabled, assumeDollar) {
+    function buildHeaderMatchers(isEnabled, dollarCurrency) {
       /** @type {Record<string, RegExp[]>} */
       const out = {};
       const edge = 'A-ZА-ЯЁŁČ';
+      const toRegex = (/** @type {string} */ k) => {
+        const start = new RegExp(`^[${edge}]`, 'i').test(k) ? `(?<![${edge}])` : '';
+        const end = new RegExp(`[${edge}]$`, 'i').test(k) ? `(?![${edge}])` : '';
+        return new RegExp(start + escapeRegex(k) + end);
+      };
+      const usdDollarKeywords = /** @type {string[]} */ (Currencies.HEADER_KEYWORDS.USD).filter(
+        (k) => k.includes('$')
+      );
       for (const [code, keywords] of Object.entries(Currencies.HEADER_KEYWORDS)) {
         if (!isEnabled(code)) continue;
-        out[code] = /** @type {string[]} */ (keywords)
-          .filter((k) => assumeDollar || !k.includes('$'))
-          .map((k) => {
-            const start = new RegExp(`^[${edge}]`, 'i').test(k) ? `(?<![${edge}])` : '';
-            const end = new RegExp(`[${edge}]$`, 'i').test(k) ? `(?![${edge}])` : '';
-            return new RegExp(start + escapeRegex(k) + end);
-          });
+        const filtered =
+          code === 'USD' && dollarCurrency !== 'USD'
+            ? /** @type {string[]} */ (keywords).filter((k) => !k.includes('$'))
+            : /** @type {string[]} */ (keywords);
+        out[code] = filtered.map(toRegex);
+      }
+      if (
+        (dollarCurrency === 'CAD' || dollarCurrency === 'AUD') &&
+        isEnabled(dollarCurrency) &&
+        usdDollarKeywords.length > 0
+      ) {
+        const extra = usdDollarKeywords.map(toRegex);
+        out[dollarCurrency] = [...(out[dollarCurrency] || []), ...extra];
       }
       return out;
     }
@@ -481,7 +513,7 @@
 
     /**
      * @param {string} input
-     * @param {{ ignoreEnabledFilter?: boolean, swapped?: boolean }} opts
+     * @param {{ ignoreEnabledFilter?: boolean, swapped?: boolean, defaultSource?: string }} opts
      * @param {Record<string, any>} env
      * @returns {EvaluationResult}
      */
@@ -499,7 +531,12 @@
       if (found && !ignore && !env.isEnabled(found.code)) {
         return { ok: false, reason: 'disabled_currency', from: found.code };
       }
-      const source = found ? found.code : env.target === 'USD' ? 'EUR' : 'USD';
+      const explicitDefault =
+        typeof opts.defaultSource === 'string'
+          ? Currencies.normalizeCurrencyCode(opts.defaultSource)
+          : null;
+      const fallbackSource = explicitDefault || (env.target === 'USD' ? 'EUR' : 'USD');
+      const source = found ? found.code : fallbackSource;
       return finishEvaluation(cand, source, text, ignore, Boolean(opts.swapped), env);
     }
 
@@ -529,7 +566,7 @@
         if (!fullMatcher) fullMatcher = buildMatcher(buildTokenMap(settings, true));
         return fullMatcher;
       };
-      const headerMatchers = buildHeaderMatchers(isEnabled, Boolean(settings.assumeDollarIsUSD));
+      const headerMatchers = buildHeaderMatchers(isEnabled, String(settings.dollarCurrency));
 
       /** @param {string} raw @param {Map<string, string>} map */
       const lookup = (raw, map) => {
@@ -637,7 +674,7 @@
         return `${original} (${shown})`;
       }
 
-      /** @param {string} input @param {{ ignoreEnabledFilter?: boolean, swapped?: boolean }} [opts] */
+      /** @param {string} input @param {{ ignoreEnabledFilter?: boolean, swapped?: boolean, defaultSource?: string }} [opts] */
       function evaluate(input, opts = {}) {
         return evaluateInput(input, opts, {
           settings,

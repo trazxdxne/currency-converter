@@ -9,14 +9,14 @@
   <kbd><b>Русский</b></kbd>&nbsp;•&nbsp;<a href="README.en.md"><kbd>English</kbd></a>
 </p>
 
-Расширение для Chromium (Manifest V3), которое автоматически находит цены на веб-страницах и переводит их в выбранную валюту (по умолчанию `RUB`). Работает прямо из исходников без этапа сборки.
+Расширение для Chromium (Manifest V3), которое автоматически находит цены на веб-страницах и переводит их в выбранную валюту (по умолчанию `RUB`). Интерфейс Popup и Options построен на React 19, Tailwind CSS v4, Motion и компонентах [SmoothUI](https://smoothui.dev/), а фоновые и контент-скрипты остаются на легком vanilla JS без лишнего веса.
 
 > Минимальные права (`storage`, `alarms`, `activeTab`) без `"tabs"` и `"<all_urls>"`. Шрифты WOFF2 встроены локально, все API-ключи хранятся только в `chrome.storage.local` и не синхронизируются. См. [CHANGELOG.md](CHANGELOG.md).
 
 ## Возможности
 
 - **Открытые курсы без ключа**: По умолчанию работает каскад `fawazahmed0` (jsDelivr CDN + Cloudflare Pages) → `open.er-api.com` → `Frankfurter v2` на 200+ валют включая `RUB`, с кэшированием и автообновлением.
-- **Точное распознавание**: Понимает множители (`$1.5k`, `2 млн €`, `2.5B USD`, `500 тыс. zł`, `5кк`), соседние DOM-узлы, заголовки таблиц (`Price (USD)`), регистр (`12 br`, `50 kč`), нулевые копейки (`500,- €`, но не голое `1 200,-`) и отсекает железо `AMD` (`Ryzen`, `Radeon`, `EPYC`).
+- **Точное распознавание**: Понимает множители (`$1.5k`, `2 млн €`, `2.5B USD`, `500 тыс. zł`, `5кк`), соседние DOM-узлы, заголовки таблиц (`Price (USD)`), регистр (`12 br`, `50 kč`), нулевые копейки (`500,- €`, но не голое `1 200,-`), отсекает железо `AMD` (`Ryzen`, `Radeon`, `EPYC`) и позволяет задать валюту для голого `$` (`USD`, `CAD`, `AUD` или `Откл.`).
 - **Два режима и пауза на сайт**: Добавляет сумму рядом (`$99.99 (8 353 ₽)`) или заменяет оригинал с подсказкой при наведении. Карточка текущего сайта в Popup ставит паузу на домен в 1 клик.
 - **Платные и собственные API**: Встроенные пресеты (`CBR Daily`, `FloatRates`, `OpenExchangeRates`, `ExchangeRate-API v6`, `CurrencyFreaks`, `CurrencyAPI.com`, `FXRatesAPI`, `FreeCurrencyAPI.com`) и конструктор любого HTTPS JSON API без `eval` с проверкой соединения.
 - **Popup, темы и бэкап**: Калькулятор с множителями, подсказкой курса и баннером ошибок, 16 целевых валют, живой предпросмотр, экспорт/импорт JSON без ключей, темы `light-dark()` и интерфейс RU/EN.
@@ -34,7 +34,11 @@
 **Из исходников:**
 ```bash
 git clone https://github.com/trazxdxne/currency-converter.git
+cd currency-converter
+npm install
+npm run build   # собирает готовое MV3-расширение в dist/
 ```
+Затем загрузите распакованную папку `dist/` в браузере.
 
 ## Источники курсов
 
@@ -64,11 +68,13 @@ git clone https://github.com/trazxdxne/currency-converter.git
 
 ```bash
 npm install
-npm test               # юнит- и DOM-тесты (node:test + linkedom)
+npm run build          # сборка Popup/Options (Vite + React + SmoothUI) в dist/
+npm test               # юнит- и DOM-тесты ядра (node:test + linkedom)
 npm run test:coverage  # пороги: 85% lines/functions, 80% branches
-npm run typecheck      # tsc --noEmit (checkJs + strict)
+npm run test:ui        # компонентные тесты SmoothUI UI (Vitest + RTL)
+npm run typecheck      # tsc --noEmit (tsconfig.json + tsconfig.ui.json)
 npm run lint           # biome check src tests manifest.json package.json
 npm run lint:fix       # автоформатирование Biome
-npm run test:e2e       # Playwright MV3 E2E в Chromium
+npm run test:e2e       # Playwright MV3 E2E в Chromium против dist/
 npm run verify         # полный прогон всех проверок
 ```

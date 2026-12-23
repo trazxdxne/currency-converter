@@ -14,14 +14,19 @@
     "types": ["chrome", "node"]
   },
   "include": [
-    "src/**/*.js",
-    "src/**/*.d.ts",
-    "tests/**/*.js"
+    "src/shared/**/*.js",
+    "src/shared/**/*.d.ts",
+    "src/background/**/*.js",
+    "src/content/**/*.js",
+    "tests/*.js",
+    "tests/e2e/**/*.js"
   ],
   "exclude": [
     "node_modules",
+    "dist",
     "coverage",
     "playwright-report",
-    "test-results"
+    "test-results",
+    "tests/ui"
   ]
 }

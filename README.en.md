@@ -9,14 +9,14 @@
   <a href="README.md"><kbd>Русский</kbd></a>&nbsp;•&nbsp;<kbd><b>English</b></kbd>
 </p>
 
-Chromium Manifest V3 extension that detects foreign currency prices on web pages and converts them into your chosen currency (default `RUB`). Runs directly from unpacked source with no build step.
+Chromium Manifest V3 extension that detects foreign currency prices on web pages and converts them into your chosen currency (default `RUB`). The Popup and Options UIs are built with React 19, Tailwind CSS v4, Motion, and [SmoothUI](https://smoothui.dev/) components, while the service worker and content scripts stay in lightweight vanilla JS.
 
 > Minimal permissions (`storage`, `alarms`, `activeTab`) without `"tabs"` or `"<all_urls>"`. WOFF2 fonts are bundled locally, and all API keys stay in `chrome.storage.local` without syncing. See [CHANGELOG.md](CHANGELOG.md).
 
 ## Features
 
 - **Keyless defaults**: Uses an automatic fallback chain `fawazahmed0` (jsDelivr CDN + Cloudflare Pages) → `open.er-api.com` → `Frankfurter v2` covering 200+ currencies including `RUB`, with local caching and scheduled refresh.
-- **Accurate parsing**: Handles multipliers (`$1.5k`, `2 млн €`, `2.5B USD`, `500 тыс. zł`, `5кк`), adjacent DOM nodes, table headers (`Price (USD)`), case-insensitive symbols (`12 br`, `50 kč`), zero-decimal dashes (`500,- €`, skipping bare `1 200,-`), and filters `AMD` hardware names (`Ryzen`, `Radeon`, `EPYC`).
+- **Accurate parsing**: Handles multipliers (`$1.5k`, `2 млн €`, `2.5B USD`, `500 тыс. zł`, `5кк`), adjacent DOM nodes, table headers (`Price (USD)`), case-insensitive symbols (`12 br`, `50 kč`), zero-decimal dashes (`500,- €`, skipping bare `1 200,-`), filters `AMD` hardware names (`Ryzen`, `Radeon`, `EPYC`), and lets you map bare `$` to `USD`, `CAD`, `AUD`, or `Off`.
 - **Two modes & per-site pause**: Appends converted amounts (`$99.99 (8 353 ₽)`) or replaces originals with a hover tooltip. The Popup site card pauses conversion per domain in one click.
 - **Paid & custom APIs**: Includes presets (`CBR Daily`, `FloatRates`, `OpenExchangeRates`, `ExchangeRate-API v6`, `CurrencyFreaks`, `CurrencyAPI.com`, `FXRatesAPI`, `FreeCurrencyAPI.com`) plus an eval-free HTTPS JSON builder with connection testing.
 - **Popup, themes & backup**: Quick calculator with multipliers, unit-rate hint, and sync error banner; 16 target currencies; live preview sandbox; JSON export/import without API keys; `light-dark()` themes; and RU/EN UI.
@@ -34,7 +34,11 @@ Works in any Chromium browser (Chrome, Edge, Brave, Vivaldi, Opera, Arc, Yandex 
 **From source:**
 ```bash
 git clone https://github.com/trazxdxne/currency-converter.git
+cd currency-converter
+npm install
+npm run build   # builds the unpacked MV3 extension into dist/
 ```
+Then load the `dist/` directory as an unpacked extension.
 
 ## Rate Providers
 
@@ -64,11 +68,13 @@ Modules sit under `globalThis.CurrencyExt` (`src/shared/`: `currencies`, `provid
 
 ```bash
 npm install
-npm test               # unit & DOM tests (node:test + linkedom)
+npm run build          # builds Popup/Options (Vite + React + SmoothUI) into dist/
+npm test               # core unit & DOM tests (node:test + linkedom)
 npm run test:coverage  # thresholds: 85% lines/functions, 80% branches
-npm run typecheck      # tsc --noEmit (checkJs + strict)
+npm run test:ui        # SmoothUI component tests (Vitest + RTL)
+npm run typecheck      # tsc --noEmit (tsconfig.json + tsconfig.ui.json)
 npm run lint           # biome check src tests manifest.json package.json
 npm run lint:fix       # Biome auto-format
-npm run test:e2e       # Playwright MV3 E2E in Chromium
+npm run test:e2e       # Playwright MV3 E2E in Chromium against dist/
 npm run verify         # full verification pipeline
 ```

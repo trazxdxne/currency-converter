@@ -198,6 +198,37 @@ describe('CurrencyExt.converter - Boundaries, Case-Folding, AMD & Filters', () =
     assert.equal(noBareDollar.scanText('US$100').length, 1);
     assert.equal(noBareDollar.resolveHeader('Price (USD)'), 'USD');
   });
+
+  it('maps bare "$" to dollarCurrency (CAD, AUD, none) across inline and table headers', () => {
+    const cadEngine = Converter.compile({
+      settings: { targetCurrency: 'RUB', dollarCurrency: 'CAD', enabledCurrencies: ['USD', 'CAD'] },
+      rates: MOCK_RATES
+    });
+    assert.equal(cadEngine.scanText('$100')[0]?.from, 'CAD');
+    assert.equal(cadEngine.resolveToken('$')?.code, 'CAD');
+    assert.equal(cadEngine.resolveHeader('Price ($)'), 'CAD');
+    assert.equal(cadEngine.resolveHeader('Price (USD)'), 'USD');
+    assert.equal(cadEngine.scanText('US$100')[0]?.from, 'USD');
+
+    const audEngine = Converter.compile({
+      settings: { targetCurrency: 'RUB', dollarCurrency: 'AUD', enabledCurrencies: ['AUD'] },
+      rates: MOCK_RATES
+    });
+    assert.equal(audEngine.scanText('$50')[0]?.from, 'AUD');
+    assert.equal(audEngine.resolveHeader('Price ($)'), 'AUD');
+
+    const noneEngine = Converter.compile({
+      settings: {
+        targetCurrency: 'RUB',
+        dollarCurrency: 'none',
+        assumeDollarIsUSD: true,
+        enabledCurrencies: ['USD', 'CAD']
+      },
+      rates: MOCK_RATES
+    });
+    assert.deepEqual(noneEngine.scanText('$100'), []);
+    assert.equal(noneEngine.resolveHeader('Price ($)'), null);
+  });
 });
 
 describe('CurrencyExt.converter - Formatting, Rounding & Tooltips', () => {
@@ -319,5 +350,23 @@ describe('CurrencyExt.converter - evaluate() for Quick Calculator & Live Sandbox
     assert.equal(aboveMin.ok, true);
     assert.equal(aboveMin.filteredByMinimum, false);
     assert.equal(aboveMin.preview, '$20 (1 800 ₽)');
+  });
+
+  it('uses defaultSource for bare numbers in evaluate() while letting explicit tokens override', () => {
+    const bareEur = restrictedEngine.evaluate('100', {
+      ignoreEnabledFilter: true,
+      defaultSource: 'EUR'
+    });
+    assert.equal(bareEur.ok, true);
+    assert.equal(bareEur.from, 'EUR');
+    assert.equal(bareEur.fromSymbol, '€');
+
+    const explicitOverride = restrictedEngine.evaluate('50 GBP', {
+      ignoreEnabledFilter: true,
+      defaultSource: 'EUR'
+    });
+    assert.equal(explicitOverride.ok, true);
+    assert.equal(explicitOverride.from, 'GBP');
+    assert.equal(explicitOverride.fromSymbol, '£');
   });
 });
