@@ -26,9 +26,14 @@ describe('CurrencyExt.i18n - Dictionary Parity & Neutral Copy', () => {
     }
   });
 
-  it('uses target-currency-neutral header titles and integer rounding labels', () => {
+  it('uses target-currency-neutral header titles, Sentence case badges, and no trailing colons on core labels', () => {
     assert.equal(/рубл/i.test(I18n.DICTIONARIES.ru.title), false);
     assert.equal(/рубл/i.test(I18n.DICTIONARIES.ru.nearest), false);
+    assert.equal(/автоперевод/i.test(I18n.DICTIONARIES.ru.autoInPage), false);
+    assert.equal(I18n.DICTIONARIES.en.providerBadgeAuto, 'Auto');
+    assert.equal(I18n.DICTIONARIES.ru.providerBadgeAuto, 'Авто');
+    assert.equal(I18n.DICTIONARIES.en.targetCurrencyLabel.endsWith(':'), false);
+    assert.equal(I18n.DICTIONARIES.ru.targetCurrencyLabel.endsWith(':'), false);
     assert.match(I18n.t('en', 'removeItemAria', { item: 'ebay.com' }), /Remove ebay\.com/);
   });
 
@@ -49,7 +54,7 @@ describe('CurrencyExt.i18n - Dictionary Parity & Neutral Copy', () => {
     assert.match(I18n.formatRateSource('public_api', 'ru'), /Open\.er-api/);
     assert.match(I18n.formatRateSource('backup_api', 'en'), /ExchangeRate-API/);
     assert.match(I18n.formatRateSource('cache', 'ru'), /Кэш/i);
-    assert.match(I18n.formatRateSource('unknown_provider', 'en'), /Fallback/i);
+    assert.match(I18n.formatRateSource('unknown_provider', 'en'), /fallback/i);
     assert.match(I18n.formatSyncError('http_401', 'en'), /API key/);
     assert.match(I18n.formatSyncError('http_error', 'en', 502), /502/);
     assert.match(I18n.formatSyncError('permission_required', 'ru'), /доступ/i);

@@ -18,13 +18,7 @@ import { CurrencyCombobox, type CurrencyComboboxOption } from '@/ui/components/C
 import { RemovableTagList } from '@/ui/components/RemovableTagList';
 import { SegmentedControl } from '@/ui/components/SegmentedControl';
 import { SettingsCard } from '@/ui/components/SettingsCard';
-import type {
-  CurrenciesApi,
-  CustomCurrency,
-  DollarCurrency,
-  ExtensionSettings,
-  I18nApi
-} from '@/ui/lib/ext';
+import type { CurrenciesApi, DollarCurrency, ExtensionSettings, I18nApi } from '@/ui/lib/ext';
 
 const POPULAR_CODES = ['USD', 'EUR', 'GBP', 'CNY'] as const;
 
@@ -38,59 +32,103 @@ export interface CurrenciesTabProps {
 export function CurrenciesTab({ settings, currencies, i18n, onPatch }: CurrenciesTabProps) {
   const lang = settings.language || 'ru';
   const [customOpen, setCustomOpen] = useState(settings.customCurrencies.length > 0);
+  const [draftCode, setDraftCode] = useState('');
+  const [draftSymbol, setDraftSymbol] = useState('');
+  const [customError, setCustomError] = useState<string | null>(null);
+
+  const visibleEnabled = useMemo(
+    () => settings.enabledCurrencies.filter((code) => code !== settings.targetCurrency),
+    [settings.enabledCurrencies, settings.targetCurrency]
+  );
 
   const availableSourceOptions = useMemo<CurrencyComboboxOption[]>(() => {
-    const enabledSet = new Set(settings.enabledCurrencies);
+    const enabledSet = new Set(visibleEnabled);
     return currencies
       .listSelectableCurrencies(lang)
-      .filter((item) => !enabledSet.has(item.code))
+      .filter((item) => !enabledSet.has(item.code) && item.code !== settings.targetCurrency)
       .map((item) => ({
         code: item.code,
         symbol: item.symbol,
         name: item.name
       }));
-  }, [currencies, lang, settings.enabledCurrencies]);
+  }, [currencies, lang, settings.targetCurrency, visibleEnabled]);
 
   const chipItems = useMemo(
     () =>
-      settings.enabledCurrencies.map((code) => ({
+      visibleEnabled.map((code) => ({
         id: code,
         label: code,
         prefix: currencies.getSymbol(code) !== code ? currencies.getSymbol(code) : undefined
       })),
-    [currencies, settings.enabledCurrencies]
+    [currencies, visibleEnabled]
   );
 
   const handleAddSource = (rawCode: string) => {
     const code = currencies.normalizeCurrencyCode(rawCode);
-    if (!code || settings.enabledCurrencies.includes(code)) return;
+    if (!code || code === settings.targetCurrency || settings.enabledCurrencies.includes(code)) {
+      return;
+    }
     onPatch({ enabledCurrencies: [...settings.enabledCurrencies, code] });
   };
 
   const handleRemoveSource = (code: string) => {
-    onPatch({ enabledCurrencies: settings.enabledCurrencies.filter((c) => c !== code) });
+    const nextEnabled = settings.enabledCurrencies.filter((c) => c !== code);
+    const patch: Partial<ExtensionSettings> = { enabledCurrencies: nextEnabled };
+    if (settings.dollarCurrency === code) {
+      patch.dollarCurrency = 'none';
+      patch.assumeDollarIsUSD = false;
+    }
+    onPatch(patch);
   };
 
-  const handleUpdateCustomRow = (idx: number, patch: Partial<CustomCurrency>) => {
-    const next = settings.customCurrencies.map((item, i) =>
-      i === idx ? { ...item, ...patch } : item
-    );
-    onPatch({ customCurrencies: next });
+  const handleDollarChange = (next: DollarCurrency) => {
+    const patch: Partial<ExtensionSettings> = {
+      dollarCurrency: next,
+      assumeDollarIsUSD: next !== 'none'
+    };
+    if (
+      next !== 'none' &&
+      next !== settings.targetCurrency &&
+      !settings.enabledCurrencies.includes(next)
+    ) {
+      patch.enabledCurrencies = [...settings.enabledCurrencies, next];
+    }
+    onPatch(patch);
   };
 
-  const handleAddCustomRow = () => {
-    setCustomOpen(true);
-    onPatch({ customCurrencies: [...settings.customCurrencies, { code: '', symbol: '' }] });
+  const handleAddCustom = () => {
+    const code = currencies.normalizeCurrencyCode(draftCode);
+    const symbol = draftSymbol.trim();
+    if (!code || !symbol) {
+      setCustomError(i18n.t(lang, 'customSymbolInvalidError'));
+      return;
+    }
+    if (settings.customCurrencies.some((item) => item.code === code)) {
+      setCustomError(i18n.t(lang, 'customSymbolDuplicateError', { code }));
+      return;
+    }
+
+    setCustomError(null);
+    const nextCustom = [...settings.customCurrencies, { code, symbol }];
+    const patch: Partial<ExtensionSettings> = { customCurrencies: nextCustom };
+    if (code !== settings.targetCurrency && !settings.enabledCurrencies.includes(code)) {
+      patch.enabledCurrencies = [...settings.enabledCurrencies, code];
+    }
+    onPatch(patch);
+    setDraftCode('');
+    setDraftSymbol('');
   };
 
-  const handleRemoveCustomRow = (idx: number) => {
-    onPatch({ customCurrencies: settings.customCurrencies.filter((_, i) => i !== idx) });
+  const handleRemoveCustomRow = (code: string) => {
+    onPatch({ customCurrencies: settings.customCurrencies.filter((item) => item.code !== code) });
   };
 
   const dollarExample =
     settings.dollarCurrency === 'none'
       ? i18n.t(lang, 'bareDollarExampleOff')
       : i18n.t(lang, 'bareDollarExampleMapped', { code: settings.dollarCurrency });
+
+  const targetSymbol = currencies.getSymbol(settings.targetCurrency);
 
   return (
     <div className="flex flex-col gap-4">
@@ -129,7 +167,11 @@ export function CurrenciesTab({ settings, currencies, i18n, onPatch }: Currencie
             type="button"
             variant="outline"
             size="xs"
-            onClick={() => onPatch({ enabledCurrencies: [...POPULAR_CODES] })}
+            onClick={() =>
+              onPatch({
+                enabledCurrencies: POPULAR_CODES.filter((c) => c !== settings.targetCurrency)
+              })
+            }
           >
             {i18n.t(lang, 'presetPopular')}
           </SmoothButton>
@@ -139,7 +181,14 @@ export function CurrenciesTab({ settings, currencies, i18n, onPatch }: Currencie
             variant="outline"
             size="xs"
             onClick={() =>
-              onPatch({ enabledCurrencies: [...currencies.DEFAULT_ENABLED_CURRENCIES] })
+              onPatch({
+                enabledCurrencies: currencies.DEFAULT_ENABLED_CURRENCIES.filter(
+                  (c) => c !== settings.targetCurrency
+                ),
+                ...(settings.dollarCurrency === 'none' && settings.targetCurrency !== 'USD'
+                  ? { dollarCurrency: 'USD' as const, assumeDollarIsUSD: true }
+                  : {})
+              })
             }
           >
             {i18n.t(lang, 'presetReset')}
@@ -149,7 +198,13 @@ export function CurrenciesTab({ settings, currencies, i18n, onPatch }: Currencie
             type="button"
             variant="outline"
             size="xs"
-            onClick={() => onPatch({ enabledCurrencies: currencies.listAllCatalogCodes() })}
+            onClick={() =>
+              onPatch({
+                enabledCurrencies: currencies
+                  .listAllCatalogCodes()
+                  .filter((c) => c !== settings.targetCurrency)
+              })
+            }
           >
             {i18n.t(lang, 'presetAll')}
           </SmoothButton>
@@ -159,7 +214,13 @@ export function CurrenciesTab({ settings, currencies, i18n, onPatch }: Currencie
             variant="soft"
             color="destructive"
             size="xs"
-            onClick={() => onPatch({ enabledCurrencies: [] })}
+            onClick={() =>
+              onPatch({
+                enabledCurrencies: [],
+                dollarCurrency: 'none',
+                assumeDollarIsUSD: false
+              })
+            }
           >
             {i18n.t(lang, 'presetClear')}
           </SmoothButton>
@@ -191,13 +252,11 @@ export function CurrenciesTab({ settings, currencies, i18n, onPatch }: Currencie
             value={settings.dollarCurrency}
             fullWidth
             aria-label={i18n.t(lang, 'bareDollarLabel')}
-            onValueChange={(next) =>
-              onPatch({ dollarCurrency: next, assumeDollarIsUSD: next !== 'none' })
-            }
+            onValueChange={handleDollarChange}
             options={[
-              { value: 'USD', label: 'USD' },
-              { value: 'CAD', label: 'CAD' },
-              { value: 'AUD', label: 'AUD' },
+              { value: 'USD', label: 'USD', disabled: settings.targetCurrency === 'USD' },
+              { value: 'CAD', label: 'CAD', disabled: settings.targetCurrency === 'CAD' },
+              { value: 'AUD', label: 'AUD', disabled: settings.targetCurrency === 'AUD' },
               { value: 'none', label: i18n.t(lang, 'bareDollarOff') }
             ]}
           />
@@ -208,23 +267,35 @@ export function CurrenciesTab({ settings, currencies, i18n, onPatch }: Currencie
             <label htmlFor="minimumAmount" className="font-semibold text-foreground text-xs">
               {i18n.t(lang, 'minimumAmountLabel')}
             </label>
-            <p className="text-[11px] text-muted-foreground">{i18n.t(lang, 'minimumAmountHint')}</p>
+            <p className="text-[11px] text-muted-foreground">
+              {i18n.t(lang, 'minimumAmountHint', { code: settings.targetCurrency })}
+            </p>
           </div>
-          <NumberFieldRoot
-            value={settings.minimumAmount}
-            min={0}
-            step={1}
-            onValueChange={(val) => onPatch({ minimumAmount: val !== null && val >= 0 ? val : 0 })}
-          >
-            <NumberFieldGroup>
-              <NumberFieldDecrement />
-              <NumberFieldInput
-                id="minimumAmount"
-                aria-label={i18n.t(lang, 'minimumAmountLabel')}
-              />
-              <NumberFieldIncrement />
-            </NumberFieldGroup>
-          </NumberFieldRoot>
+          <div className="flex items-center gap-2">
+            <NumberFieldRoot
+              value={settings.minimumAmount}
+              min={0}
+              step={1}
+              onValueChange={(val) =>
+                onPatch({ minimumAmount: val !== null && val >= 0 ? val : 0 })
+              }
+            >
+              <NumberFieldGroup>
+                <NumberFieldDecrement />
+                <NumberFieldInput
+                  id="minimumAmount"
+                  aria-label={i18n.t(lang, 'minimumAmountLabel')}
+                />
+                <NumberFieldIncrement />
+              </NumberFieldGroup>
+            </NumberFieldRoot>
+            <span
+              id="minimumAmountUnit"
+              className="rounded-md bg-muted px-2 py-1 font-mono font-semibold text-foreground text-xs"
+            >
+              {targetSymbol}
+            </span>
+          </div>
         </div>
       </SettingsCard>
 
@@ -243,63 +314,95 @@ export function CurrenciesTab({ settings, currencies, i18n, onPatch }: Currencie
           </CollapsibleTrigger>
           <CollapsiblePanel>
             <div className="flex flex-col gap-3 border-border border-t px-5 py-4">
+              {/* Dedicated inline add row with validation */}
+              <div className="grid grid-cols-[1fr_1fr_auto] items-center gap-2">
+                <Input
+                  id="customCodeInput"
+                  type="text"
+                  className="font-mono uppercase"
+                  maxLength={5}
+                  value={draftCode}
+                  placeholder={i18n.t(lang, 'codePlaceholder')}
+                  aria-label={i18n.t(lang, 'codePlaceholder')}
+                  onChange={(e) => {
+                    setDraftCode(e.target.value.toUpperCase());
+                    if (customError) setCustomError(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddCustom();
+                    }
+                  }}
+                />
+                <Input
+                  id="customSymbolInput"
+                  type="text"
+                  className="font-mono"
+                  value={draftSymbol}
+                  placeholder={i18n.t(lang, 'symPlaceholder')}
+                  aria-label={i18n.t(lang, 'symPlaceholder')}
+                  onChange={(e) => {
+                    setDraftSymbol(e.target.value);
+                    if (customError) setCustomError(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddCustom();
+                    }
+                  }}
+                />
+                <SmoothButton
+                  id="addCurrencyBtn"
+                  type="button"
+                  variant="candy"
+                  color="accent"
+                  size="sm"
+                  onClick={handleAddCustom}
+                >
+                  <Plus className="size-3.5" aria-hidden="true" />
+                  <span>{i18n.t(lang, 'addCurr')}</span>
+                </SmoothButton>
+              </div>
+
+              {customError && (
+                <p
+                  id="customSymbolError"
+                  role="alert"
+                  className="font-medium text-foreground text-xs"
+                >
+                  {customError}
+                </p>
+              )}
+
               {settings.customCurrencies.length > 0 && (
-                <div id="customCurrenciesList" className="flex flex-col gap-2">
-                  {settings.customCurrencies.map((item, idx) => (
+                <div id="customCurrenciesList" className="flex flex-col gap-1.5">
+                  {settings.customCurrencies.map((item) => (
                     <div
-                      // biome-ignore lint/suspicious/noArrayIndexKey: editable rows without persistent IDs
-                      key={idx}
-                      className="currency-row grid grid-cols-[1fr_1fr_36px] items-center gap-2"
+                      key={item.code}
+                      className="currency-row flex items-center justify-between gap-2 rounded-lg border border-border bg-secondary/40 px-3 py-2"
                     >
-                      <Input
-                        type="text"
-                        className="curr-code font-mono uppercase"
-                        maxLength={5}
-                        value={item.code}
-                        placeholder={i18n.t(lang, 'codePlaceholder')}
-                        aria-label={i18n.t(lang, 'codePlaceholder')}
-                        onChange={(e) =>
-                          handleUpdateCustomRow(idx, {
-                            code: e.target.value.toUpperCase()
-                          })
-                        }
-                      />
-                      <Input
-                        type="text"
-                        className="curr-sym font-mono"
-                        value={item.symbol}
-                        placeholder={i18n.t(lang, 'symPlaceholder')}
-                        aria-label={i18n.t(lang, 'symPlaceholder')}
-                        onChange={(e) => handleUpdateCustomRow(idx, { symbol: e.target.value })}
-                      />
+                      <div className="flex items-center gap-2 font-mono text-xs">
+                        <span className="rounded bg-background px-1.5 py-0.5 font-semibold text-foreground">
+                          {item.symbol}
+                        </span>
+                        <span className="font-semibold text-foreground">{item.code}</span>
+                      </div>
                       <SmoothButton
                         type="button"
-                        variant="soft"
-                        color="destructive"
+                        variant="ghost"
                         size="icon-sm"
-                        aria-label={i18n.t(lang, 'removeItemAria', {
-                          item: item.code || 'currency'
-                        })}
-                        onClick={() => handleRemoveCustomRow(idx)}
+                        aria-label={i18n.t(lang, 'removeItemAria', { item: item.code })}
+                        onClick={() => handleRemoveCustomRow(item.code)}
+                        className="size-7 text-muted-foreground hover:text-foreground"
                       >
-                        <Trash2 className="size-4" aria-hidden="true" />
+                        <Trash2 className="size-3.5" aria-hidden="true" />
                       </SmoothButton>
                     </div>
                   ))}
                 </div>
               )}
-              <div>
-                <SmoothButton
-                  id="addCurrencyBtn"
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={handleAddCustomRow}
-                >
-                  <Plus className="size-3.5" aria-hidden="true" />
-                  <span>{i18n.t(lang, 'addCurr').replace(/^\+\s*/, '')}</span>
-                </SmoothButton>
-              </div>
             </div>
           </CollapsiblePanel>
         </CollapsibleRoot>

@@ -1,11 +1,9 @@
 import Alert from '@/components/smoothui/alert';
-import Badge, { StatusDot } from '@/components/smoothui/badge';
+import { StatusDot } from '@/components/smoothui/badge';
 import Input from '@/components/smoothui/input';
 import MotionSwitch from '@/components/smoothui/motion-switch';
 import { cn } from '@/lib/utils';
 import type { CompiledEngine, ExtensionSettings, I18nApi } from '@/ui/lib/ext';
-
-const SAMPLE_INPUTS = ['$149.99', '$1.5k', '500,- €', '£42'] as const;
 
 export interface LiveSandboxProps {
   value: string;
@@ -20,9 +18,13 @@ export function LiveSandbox({ value, onChange, engine, settings, i18n }: LiveSan
   const rawText = value.trim();
   const result = rawText ? engine.evaluate(rawText, { ignoreEnabledFilter: false }) : null;
 
+  const sampleInputs =
+    settings.targetCurrency === 'USD'
+      ? (['€149.99', '£42', '€1.5k', '500,- €'] as const)
+      : (['$149.99', '$1.5k', '500,- €', '£42'] as const);
+
   const previewText = (() => {
-    if (!rawText) return '—';
-    if (!result) return '—';
+    if (!rawText || !result) return '—';
     return result.ok ? result.preview : rawText;
   })();
 
@@ -31,6 +33,9 @@ export function LiveSandbox({ value, onChange, engine, settings, i18n }: LiveSan
   const srcText = (() => {
     if (!rawText || !result) return '—';
     if (result.ok) return `${result.amount} ${result.from}`;
+    if (result.reason === 'same_currency') {
+      return i18n.t(lang, 'sandboxSameCurrency', { code: result.from ?? settings.targetCurrency });
+    }
     if (result.reason === 'disabled_currency') {
       return i18n.t(lang, 'sandboxDisabledCurrency', { code: result.from ?? '' });
     }
@@ -48,17 +53,31 @@ export function LiveSandbox({ value, onChange, engine, settings, i18n }: LiveSan
     return result.formatted;
   })();
 
+  const unitRateHint = (() => {
+    if (!result?.ok) return '';
+    const fromRate = engine.rates[result.from];
+    const toRate = engine.rates[result.to];
+    if (!(fromRate > 0 && toRate > 0)) return '';
+    const unitRate = toRate / fromRate;
+    return `1 ${result.from} = ${unitRate >= 1 ? unitRate.toFixed(2) : unitRate.toFixed(4)} ${result.to}`;
+  })();
+
   return (
     <aside className="lg:sticky lg:top-6">
       <div className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-5 text-card-foreground shadow-sm">
-        <div className="flex items-center justify-between border-border border-b pb-3">
+        <div className="flex items-center justify-between gap-2 border-border border-b pb-3">
           <div className="flex items-center gap-2">
             <StatusDot size="sm" status="online" pulse />
             <h3 className="font-semibold text-foreground text-sm">{i18n.t(lang, 'liveSandbox')}</h3>
           </div>
-          <Badge size="sm" variant="outline" className="font-mono tracking-wider">
-            LIVE SYNC
-          </Badge>
+          {unitRateHint && (
+            <span
+              id="sandboxUnitRate"
+              className="truncate rounded-md bg-muted px-2 py-0.5 font-mono text-[11px] text-muted-foreground tabular-nums"
+            >
+              {unitRateHint}
+            </span>
+          )}
         </div>
 
         <p className="text-muted-foreground text-xs leading-relaxed">
@@ -66,10 +85,7 @@ export function LiveSandbox({ value, onChange, engine, settings, i18n }: LiveSan
         </p>
 
         <div className="flex flex-col gap-2">
-          <label
-            htmlFor="liveTestInput"
-            className="font-semibold text-muted-foreground text-[11px]"
-          >
+          <label htmlFor="liveTestInput" className="font-semibold text-muted-foreground text-xs">
             {i18n.t(lang, 'testInputLabel')}
           </label>
           <Input
@@ -77,16 +93,16 @@ export function LiveSandbox({ value, onChange, engine, settings, i18n }: LiveSan
             type="text"
             value={value}
             onChange={(e) => onChange(e.target.value)}
-            placeholder="$149.99"
+            placeholder={sampleInputs[0]}
             autoComplete="off"
             spellCheck={false}
             className="font-mono font-semibold text-sm"
           />
           <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-            <span className="font-medium text-[10px] text-muted-foreground uppercase tracking-wide">
+            <span className="font-medium text-[11px] text-muted-foreground">
               {i18n.t(lang, 'sandboxQuickSamples')}
             </span>
-            {SAMPLE_INPUTS.map((sample) => (
+            {sampleInputs.map((sample) => (
               <button
                 key={sample}
                 type="button"
@@ -105,7 +121,7 @@ export function LiveSandbox({ value, onChange, engine, settings, i18n }: LiveSan
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <span className="font-semibold text-[10px] text-muted-foreground uppercase tracking-wider">
+          <span className="font-semibold text-muted-foreground text-xs">
             {i18n.t(lang, 'inlinePreviewLabel')}
           </span>
           <div
@@ -125,7 +141,7 @@ export function LiveSandbox({ value, onChange, engine, settings, i18n }: LiveSan
         </div>
 
         <div className="flex flex-col gap-2 rounded-xl border border-border bg-secondary/35 p-3">
-          <span className="font-semibold text-[10px] text-muted-foreground uppercase tracking-wider">
+          <span className="font-semibold text-muted-foreground text-xs">
             {i18n.t(lang, 'extractedAmount')}
           </span>
           <div className="flex items-center justify-between gap-2 text-xs">

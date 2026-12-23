@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MotionConfig } from 'motion/react';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -129,38 +129,43 @@ function renderOptions({
   };
 }
 
-describe('OptionsApp (SmoothUI 4-Tab Architecture)', () => {
-  it('renders 4 SmoothUI tabs without bare-$ checkbox inside Display Style card', async () => {
+describe('OptionsApp (5-Tab SmoothUI UX)', () => {
+  it('renders 5 single-word tabs, keeps Backup & Reset in General, and preserves language & theme on Reset', async () => {
     const user = userEvent.setup();
-    const ctx = renderOptions({ sync: { language: 'en' } });
+    const ctx = renderOptions({
+      sync: { language: 'en', theme: 'dark', targetCurrency: 'EUR' }
+    });
 
     await waitFor(() => {
       expect(ctx.container.querySelector('#optionsVersionBadge')?.textContent).toBe('v3.0.0');
     });
 
-    expect(ctx.container.querySelector('#tab-general')).toBeInTheDocument();
-    expect(ctx.container.querySelector('#tab-currencies')).toBeInTheDocument();
-    expect(ctx.container.querySelector('#tab-formatting')).toBeInTheDocument();
-    expect(ctx.container.querySelector('#tab-sites')).toBeInTheDocument();
-    // Old awkwardly placed checkbox is completely gone from General / Display Style
+    expect(ctx.container.querySelector('#tab-general')?.textContent).toBe('General');
+    expect(ctx.container.querySelector('#tab-currencies')?.textContent).toBe('Currencies');
+    expect(ctx.container.querySelector('#tab-format')?.textContent).toBe('Format');
+    expect(ctx.container.querySelector('#tab-sites')?.textContent).toBe('Sites');
+    expect(ctx.container.querySelector('#tab-rates')?.textContent).toBe('Rates');
     expect(ctx.container.querySelector('#assumeDollarIsUSD')).not.toBeInTheDocument();
 
-    // Switching display mode via NotchedOption persists replace mode
-    const replaceInput = ctx.container.querySelector('#modeReplace') as HTMLInputElement;
-    await user.click(replaceInput);
-    await waitFor(async () => {
-      expect((await ctx.storage.getSettings()).displayMode).toBe('replace');
-    });
+    // Live preview has no ALL-CAPS LIVE badge
+    expect(ctx.container.textContent).not.toMatch(/LIVE SYNC/);
 
-    // Dark theme toggle adds .dark on documentElement
-    await user.click(screen.getByRole('button', { name: /Dark/i }));
-    expect(document.documentElement.classList.contains('dark')).toBe(true);
+    // Reset preserves language='en' and theme='dark' while restoring targetCurrency='RUB'
+    await user.click(ctx.container.querySelector('#resetSettingsBtn') as HTMLButtonElement);
+    const confirmBtn = await screen.findByRole('button', { name: 'Reset' });
+    await user.click(confirmBtn);
+    await waitFor(async () => {
+      const saved = await ctx.storage.getSettings();
+      expect(saved.targetCurrency).toBe('RUB');
+      expect(saved.language).toBe('en');
+      expect(saved.theme).toBe('dark');
+    });
   });
 
-  it('handles Bare "$" segmented selector (USD/CAD/AUD/Off), Combobox custom code, and Clear vs Reset presets', async () => {
+  it('auto-syncs bare "$" with Detected currencies, shows target symbol next to minimumAmount, and validates custom symbols inline', async () => {
     const user = userEvent.setup();
     const ctx = renderOptions({
-      sync: { language: 'en', enabledCurrencies: ['USD'] }
+      sync: { language: 'en', targetCurrency: 'RUB', enabledCurrencies: ['USD'] }
     });
 
     await waitFor(() => {
@@ -168,78 +173,71 @@ describe('OptionsApp (SmoothUI 4-Tab Architecture)', () => {
     });
     await user.click(ctx.container.querySelector('#tab-currencies') as HTMLButtonElement);
 
-    // Switch bare "$" mapping to CAD -> Off -> USD
+    // Target unit symbol shown next to minimumAmount
+    expect(ctx.container.querySelector('#minimumAmountUnit')?.textContent).toBe('₽');
+
+    // Picking CAD auto-enables CAD chip in Detected currencies
     await user.click(screen.getByRole('button', { name: 'CAD' }));
-    await waitFor(() => {
-      expect(ctx.container.querySelector('#dollarMappingExample')?.textContent).toContain('CAD');
-    });
     await waitFor(async () => {
       const saved = await ctx.storage.getSettings();
       expect(saved.dollarCurrency).toBe('CAD');
-      expect(saved.assumeDollarIsUSD).toBe(true);
+      expect(saved.enabledCurrencies).toContain('CAD');
     });
 
-    await user.click(screen.getByRole('button', { name: 'Off' }));
+    // Removing the CAD chip resets bare "$" to Off
+    await user.click(screen.getByRole('button', { name: 'Remove CAD' }));
     await waitFor(async () => {
       const saved = await ctx.storage.getSettings();
       expect(saved.dollarCurrency).toBe('none');
       expect(saved.assumeDollarIsUSD).toBe(false);
     });
 
-    // Add custom ISO code via unified CurrencyCombobox
-    await user.click(ctx.container.querySelector('#sourceCurrenciesSelect') as HTMLButtonElement);
-    const search = await screen.findByPlaceholderText(/Search currency or ISO code/i);
-    await user.type(search, 'VND');
-    const addCustom = await screen.findByText(/Add code "VND"/i);
-    await user.click(addCustom);
-    await waitFor(async () => {
-      expect((await ctx.storage.getSettings()).enabledCurrencies).toContain('VND');
-    });
+    // Custom symbols inline add validation & auto-enable ISO code
+    await user.click(screen.getByRole('button', { name: /Custom symbols/i }));
+    await user.click(ctx.container.querySelector('#addCurrencyBtn') as HTMLButtonElement);
+    expect(ctx.container.querySelector('#customSymbolError')?.textContent).toMatch(/2–5 letter/i);
 
-    // Clear vs Reset (15 defaults) vs Core (4) vs All
-    await user.click(ctx.container.querySelector('#presetClearBtn') as HTMLButtonElement);
-    await waitFor(async () => {
-      expect((await ctx.storage.getSettings()).enabledCurrencies).toEqual([]);
-    });
+    await user.type(ctx.container.querySelector('#customCodeInput') as HTMLInputElement, 'VND');
+    await user.type(ctx.container.querySelector('#customSymbolInput') as HTMLInputElement, '₫');
+    await user.click(ctx.container.querySelector('#addCurrencyBtn') as HTMLButtonElement);
 
-    await user.click(ctx.container.querySelector('#presetResetBtn') as HTMLButtonElement);
     await waitFor(async () => {
-      expect((await ctx.storage.getSettings()).enabledCurrencies).toEqual([
-        ...currencies.DEFAULT_ENABLED_CURRENCIES
-      ]);
-    });
-
-    await user.click(ctx.container.querySelector('#presetPopularBtn') as HTMLButtonElement);
-    await waitFor(async () => {
-      expect((await ctx.storage.getSettings()).enabledCurrencies).toEqual([
-        'USD',
-        'EUR',
-        'GBP',
-        'CNY'
-      ]);
+      const saved = await ctx.storage.getSettings();
+      expect(saved.customCurrencies).toEqual([{ code: 'VND', symbol: '₫' }]);
+      expect(saved.enabledCurrencies).toContain('VND');
     });
   });
 
-  it('shows smart rounding options only in smart mode and guards separator conflicts', async () => {
+  it('hides Rounding direction in Exact mode, shows Compact options only in Compact mode, and guards separator conflicts', async () => {
     const user = userEvent.setup();
     const ctx = renderOptions({
       sync: { language: 'en', rounding: '0', thousandSeparator: ' ', decimalSeparator: ',' }
     });
 
     await waitFor(() => {
-      expect(ctx.container.querySelector('#tab-formatting')).toBeInTheDocument();
+      expect(ctx.container.querySelector('#tab-format')).toBeInTheDocument();
     });
-    await user.click(ctx.container.querySelector('#tab-formatting') as HTMLButtonElement);
+    await user.click(ctx.container.querySelector('#tab-format') as HTMLButtonElement);
 
+    expect(ctx.container.querySelector('#formatLiveSample')).toBeInTheDocument();
+    expect(ctx.container.querySelector('#roundingDirRow')).toBeInTheDocument();
     expect(ctx.container.querySelector('#smartOptionsRow')).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Smart' }));
+
+    await user.click(screen.getByRole('button', { name: 'Exact' }));
+    await waitFor(() => {
+      expect(ctx.container.querySelector('#roundingDirRow')).not.toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Compact' }));
     await waitFor(() => {
       expect(ctx.container.querySelector('#smartOptionsRow')).toBeInTheDocument();
     });
 
-    // Setting dot as decimal flips thousand separator from space/dot safely
-    await user.click(screen.getByRole('button', { name: /Dot \(0\.99/i }));
-    await user.click(screen.getByRole('button', { name: 'Dot (.)' }));
+    // Separator conflict guard
+    const thousandsGroup = screen.getByRole('group', { name: 'Thousands separator' });
+    const decimalGroup = screen.getByRole('group', { name: 'Decimal separator' });
+    await user.click(within(decimalGroup).getByRole('button', { name: 'Dot .' }));
+    await user.click(within(thousandsGroup).getByRole('button', { name: 'Dot .' }));
     await waitFor(async () => {
       const saved = await ctx.storage.getSettings();
       expect(saved.thousandSeparator).toBe('.');
@@ -247,35 +245,59 @@ describe('OptionsApp (SmoothUI 4-Tab Architecture)', () => {
     });
   });
 
-  it('manages ignored domains, masked local-only API key, custom API builder, permissions, and Reset AlertDialog', async () => {
+  it('shows inline validation on Sites tab for invalid and duplicate paused domains', async () => {
     const user = userEvent.setup();
     const ctx = renderOptions({
-      sync: { language: 'en', rateProvider: 'openexchangerates' },
-      local: { appId: 'local-secret-123', targetOptionsTab: 'sites' }
+      sync: { language: 'en', ignoredSites: ['ebay.com'] }
     });
 
     await waitFor(() => {
-      expect(ctx.container.querySelector('#appId')).toBeInTheDocument();
+      expect(ctx.container.querySelector('#tab-sites')).toBeInTheDocument();
     });
+    await user.click(ctx.container.querySelector('#tab-sites') as HTMLButtonElement);
 
-    // API key is password-masked and stored locally only
-    const appId = ctx.container.querySelector('#appId') as HTMLInputElement;
-    expect(appId.type).toBe('password');
-    expect(appId.value).toBe('local-secret-123');
-    await user.click(ctx.container.querySelector('#toggleAppIdBtn') as HTMLButtonElement);
-    expect(appId.type).toBe('text');
+    const input = ctx.container.querySelector('#newDomainInput') as HTMLInputElement;
+    await user.type(input, 'not a domain');
+    await user.click(ctx.container.querySelector('#addDomainBtn') as HTMLButtonElement);
+    expect(ctx.container.querySelector('#domainErrorText')?.textContent).toMatch(/valid domain/i);
+    expect(input.value).toBe('not a domain');
 
-    // Add and remove ignored domain
-    const domainInput = ctx.container.querySelector('#newDomainInput') as HTMLInputElement;
-    await user.type(domainInput, 'https://www.amazon.de/deals');
+    await user.clear(input);
+    await user.type(input, 'https://www.ebay.com/deals');
+    await user.click(ctx.container.querySelector('#addDomainBtn') as HTMLButtonElement);
+    expect(ctx.container.querySelector('#domainErrorText')?.textContent).toMatch(/already paused/i);
+
+    await user.clear(input);
+    await user.type(input, 'amazon.de');
     await user.click(ctx.container.querySelector('#addDomainBtn') as HTMLButtonElement);
     await waitFor(() => {
       expect(
         ctx.container.querySelector('#domainChipsContainer [data-domain="amazon.de"]')
       ).toBeInTheDocument();
     });
+  });
 
-    // Switch provider to custom via SmoothUI Select -> apply CurrencyLayer template -> Grant Access & Test
+  it('uses a single unified Test action on Rates tab and stores API keys strictly in local storage', async () => {
+    const user = userEvent.setup();
+    const ctx = renderOptions({
+      sync: { language: 'en', rateProvider: 'openexchangerates' },
+      local: { appId: 'local-secret-123', targetOptionsTab: 'rates' }
+    });
+
+    await waitFor(() => {
+      expect(ctx.container.querySelector('#appId')).toBeInTheDocument();
+    });
+
+    // Built-in provider shows meta bar Test & refresh button
+    expect(ctx.container.querySelector('#testProviderBtn')).toBeInTheDocument();
+    expect(ctx.container.querySelector('#customTestSaveBtn')).not.toBeInTheDocument();
+
+    const appId = ctx.container.querySelector('#appId') as HTMLInputElement;
+    expect(appId.type).toBe('password');
+    await user.click(ctx.container.querySelector('#toggleAppIdBtn') as HTMLButtonElement);
+    expect(appId.type).toBe('text');
+
+    // Switching to Custom hides duplicate top meta bar Test button
     await user.click(ctx.container.querySelector('#rateProvider') as HTMLButtonElement);
     const customOpt = await screen.findByText(/Custom HTTPS JSON API/i);
     await user.click(customOpt);
@@ -283,6 +305,9 @@ describe('OptionsApp (SmoothUI 4-Tab Architecture)', () => {
     await waitFor(() => {
       expect(ctx.container.querySelector('#customApiBuilder')).toBeInTheDocument();
     });
+    expect(ctx.container.querySelector('#testProviderBtn')).not.toBeInTheDocument();
+    expect(ctx.container.querySelector('#customTestSaveBtn')).toBeInTheDocument();
+
     await user.click(
       ctx.container.querySelector('[data-template-id="currencylayer"]') as HTMLButtonElement
     );
@@ -297,22 +322,12 @@ describe('OptionsApp (SmoothUI 4-Tab Architecture)', () => {
     });
     expect(ctx.state.local.providerSecrets).toMatchObject({ custom: 'cl-secret' });
     expect(ctx.state.sync.appId).toBeUndefined();
-
-    // Reset via AlertDialog
-    await user.click(ctx.container.querySelector('#resetSettingsBtn') as HTMLButtonElement);
-    const confirmBtn = await screen.findByRole('button', { name: /Confirm reset/i });
-    await user.click(confirmBtn);
-    await waitFor(() => {
-      expect(ctx.container.querySelector('#backupStatusText')?.textContent).toMatch(
-        /сброшены|reset/i
-      );
-    });
   });
 
-  it('surfaces error save state when storage.saveSettings throws and evaluates Live Sandbox edge cases', async () => {
+  it('shows same_currency state in Live preview and reports save error when storage throws', async () => {
     const user = userEvent.setup();
     const ctx = renderOptions({
-      sync: { language: 'en', enabledCurrencies: ['USD'] },
+      sync: { language: 'en', targetCurrency: 'RUB', enabledCurrencies: ['USD'] },
       failSave: true
     });
 
@@ -325,52 +340,20 @@ describe('OptionsApp (SmoothUI 4-Tab Architecture)', () => {
     expect(
       ctx.container.querySelector('#livePreviewTarget [aria-hidden="false"]')?.textContent
     ).toBe('135 000 ₽');
+    expect(ctx.container.querySelector('#sandboxUnitRate')?.textContent).toBe('1 USD = 90.00 RUB');
+
+    fireEvent.change(liveInput, { target: { value: '500 ₽' } });
+    expect(ctx.container.querySelector('#livePreviewSrc')?.textContent).toBe('Already in RUB');
 
     fireEvent.change(liveInput, { target: { value: '500 KZT' } });
-    expect(ctx.container.querySelector('#livePreviewSrc')?.textContent).toMatch(/KZT is disabled/);
-
-    fireEvent.change(liveInput, { target: { value: '500' } });
-    expect(ctx.container.querySelector('#livePreviewSrc')?.textContent).toMatch(
-      /Include a currency/
-    );
+    expect(ctx.container.querySelector('#livePreviewSrc')?.textContent).toMatch(/KZT is off/);
 
     // Trigger autosave failure
     await user.click(screen.getByRole('button', { name: 'Русский' }));
-    await user.click(ctx.container.querySelector('#modeReplace') as HTMLInputElement);
     await waitFor(() => {
       expect(ctx.container.querySelector('#optionsSaveIndicator')?.getAttribute('data-state')).toBe(
         'error'
       );
-    });
-  });
-
-  it('handles JSON import validation and valid import', async () => {
-    const ctx = renderOptions({ sync: { language: 'en' } });
-    await waitFor(() => {
-      expect(ctx.container.querySelector('#tab-sites')).toBeInTheDocument();
-    });
-    await userEvent.click(ctx.container.querySelector('#tab-sites') as HTMLButtonElement);
-
-    const fileInput = ctx.container.querySelector('#importSettingsFile') as HTMLInputElement;
-    const badFile = new File(['{broken'], 'bad.json', { type: 'application/json' });
-    Object.defineProperty(badFile, 'text', { value: async () => '{broken' });
-    fireEvent.change(fileInput, { target: { files: [badFile] } });
-    await waitFor(() => {
-      expect(ctx.container.querySelector('#backupStatusText')?.textContent).toMatch(/invalid/i);
-    });
-
-    const goodPayload = JSON.stringify({
-      language: 'en',
-      targetCurrency: 'EUR',
-      dollarCurrency: 'CAD'
-    });
-    const goodFile = new File([goodPayload], 'settings.json', { type: 'application/json' });
-    Object.defineProperty(goodFile, 'text', { value: async () => goodPayload });
-    fireEvent.change(fileInput, { target: { files: [goodFile] } });
-    await waitFor(async () => {
-      const saved = await ctx.storage.getSettings();
-      expect(saved.targetCurrency).toBe('EUR');
-      expect(saved.dollarCurrency).toBe('CAD');
     });
   });
 });

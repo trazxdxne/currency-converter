@@ -1,5 +1,14 @@
-import { Eye, Monitor, Moon, Sun } from 'lucide-react';
+import { Download, Eye, Gauge, Monitor, Moon, RotateCcw, Sun, Upload } from 'lucide-react';
+import { type ChangeEvent, useRef, useState } from 'react';
+import Alert from '@/components/smoothui/alert';
+import {
+  CollapsiblePanel,
+  CollapsibleRoot,
+  CollapsibleTrigger
+} from '@/components/smoothui/collapsible';
+import { AlertDialog, AlertDialogAction, AlertDialogCancel } from '@/components/smoothui/dialog';
 import NotchedOption from '@/components/smoothui/notched-option';
+import SmoothButton from '@/components/smoothui/smooth-button';
 import { CurrencyCombobox, type CurrencyComboboxOption } from '@/ui/components/CurrencyCombobox';
 import { SegmentedControl } from '@/ui/components/SegmentedControl';
 import { SettingsCard } from '@/ui/components/SettingsCard';
@@ -17,19 +26,39 @@ export interface GeneralTabProps {
   engine: CompiledEngine;
   targetOptions: CurrencyComboboxOption[];
   i18n: I18nApi;
+  backupStatus: { state: 'hidden' | 'ok' | 'error'; text: string };
   onPatch: (patch: Partial<ExtensionSettings>, options?: { immediateTheme?: boolean }) => void;
+  onExportSettings: () => void;
+  onImportSettings: (file: File) => void;
+  onResetSettings: () => void;
 }
 
-export function GeneralTab({ settings, engine, targetOptions, i18n, onPatch }: GeneralTabProps) {
+export function GeneralTab({
+  settings,
+  engine,
+  targetOptions,
+  i18n,
+  backupStatus,
+  onPatch,
+  onExportSettings,
+  onImportSettings,
+  onResetSettings
+}: GeneralTabProps) {
   const lang = settings.language || 'ru';
-  const sampleConverted = engine.formatAmount(
-    engine.evaluate('$99.99', { ignoreEnabledFilter: true }).ok
-      ? (engine.evaluate('$99.99', { ignoreEnabledFilter: true }) as { converted: number })
-          .converted
-      : 8999
-  );
+  const [speedOpen, setSpeedOpen] = useState(false);
+  const [resetDialogOpen, setResetDialogOpen] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const sampleEval = engine.evaluate('$99.99', { ignoreEnabledFilter: true });
+  const sampleConverted = engine.formatAmount(sampleEval.ok ? sampleEval.converted : 8999);
   const appendExample = `$99.99 (${sampleConverted})`;
   const replaceExample = sampleConverted;
+
+  const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) onImportSettings(file);
+    e.target.value = '';
+  };
 
   return (
     <div className="flex flex-col gap-4">
@@ -138,6 +167,136 @@ export function GeneralTab({ settings, engine, targetOptions, i18n, onPatch }: G
             price={replaceExample}
           />
         </div>
+      </SettingsCard>
+
+      {/* Collapsible Scanner Speed */}
+      <SettingsCard className="p-0">
+        <CollapsibleRoot open={speedOpen} onOpenChange={setSpeedOpen}>
+          <CollapsibleTrigger className="flex w-full items-center justify-between px-5 py-4 text-left">
+            <span className="flex items-center gap-2 font-semibold text-foreground text-sm">
+              <Gauge className="size-4 text-brand-ink" aria-hidden="true" />
+              <span>{i18n.t(lang, 'performanceCardTitle')}</span>
+              <span className="rounded-full bg-muted px-2 py-0.5 font-mono text-[11px] text-muted-foreground">
+                {settings.throttleMs >= 1000
+                  ? `${settings.throttleMs / 1000}s`
+                  : `${settings.throttleMs} ms`}
+              </span>
+            </span>
+          </CollapsibleTrigger>
+          <CollapsiblePanel>
+            <div className="flex flex-col gap-3 border-border border-t px-5 py-4">
+              <p className="text-muted-foreground text-xs">{i18n.t(lang, 'scannerCardSub')}</p>
+              <div className="flex flex-col gap-1.5">
+                <span className="font-semibold text-foreground text-xs">
+                  {i18n.t(lang, 'throttleMsLabel')}
+                </span>
+                <SegmentedControl<string>
+                  value={String(settings.throttleMs)}
+                  fullWidth
+                  size="sm"
+                  aria-label={i18n.t(lang, 'throttleMsLabel')}
+                  onValueChange={(next) =>
+                    onPatch({ throttleMs: Number.parseInt(next, 10) || 150 })
+                  }
+                  options={[
+                    { value: '50', label: i18n.t(lang, 'throttleShort50') },
+                    { value: '150', label: i18n.t(lang, 'throttleShort150') },
+                    { value: '300', label: i18n.t(lang, 'throttleShort300') },
+                    { value: '500', label: i18n.t(lang, 'throttleShort500') },
+                    { value: '1000', label: i18n.t(lang, 'throttleShort1000') }
+                  ]}
+                />
+              </div>
+            </div>
+          </CollapsiblePanel>
+        </CollapsibleRoot>
+      </SettingsCard>
+
+      {/* Backup & Reset */}
+      <SettingsCard
+        id="backupCard"
+        icon={<Download className="size-4" aria-hidden="true" />}
+        title={i18n.t(lang, 'backupTitle')}
+        description={i18n.t(lang, 'backupSub')}
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <SmoothButton
+            id="exportSettingsBtn"
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={onExportSettings}
+          >
+            <Download className="size-3.5" aria-hidden="true" />
+            <span>{i18n.t(lang, 'exportSettingsBtn')}</span>
+          </SmoothButton>
+
+          <SmoothButton
+            id="importSettingsBtn"
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => fileInputRef.current?.click()}
+          >
+            <Upload className="size-3.5" aria-hidden="true" />
+            <span>{i18n.t(lang, 'importSettingsBtn')}</span>
+          </SmoothButton>
+          <input
+            ref={fileInputRef}
+            id="importSettingsFile"
+            type="file"
+            accept="application/json,.json"
+            className="hidden"
+            onChange={handleFileChange}
+          />
+
+          <AlertDialog
+            open={resetDialogOpen}
+            onOpenChange={setResetDialogOpen}
+            title={i18n.t(lang, 'resetDialogTitle')}
+            description={i18n.t(lang, 'resetDialogDesc')}
+            trigger={
+              <SmoothButton
+                id="resetSettingsBtn"
+                type="button"
+                variant="soft"
+                color="destructive"
+                size="sm"
+                className="ml-auto"
+              >
+                <RotateCcw className="size-3.5" aria-hidden="true" />
+                <span>{i18n.t(lang, 'resetSettingsBtn')}</span>
+              </SmoothButton>
+            }
+            footer={
+              <>
+                <AlertDialogCancel id="cancelResetBtn" onClick={() => setResetDialogOpen(false)}>
+                  {i18n.t(lang, 'cancelBtn')}
+                </AlertDialogCancel>
+                <AlertDialogAction
+                  id="confirmResetBtn"
+                  className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                  onClick={() => {
+                    setResetDialogOpen(false);
+                    onResetSettings();
+                  }}
+                >
+                  {i18n.t(lang, 'confirmResetBtn')}
+                </AlertDialogAction>
+              </>
+            }
+          />
+        </div>
+
+        {backupStatus.state !== 'hidden' && (
+          <Alert
+            id="backupStatusText"
+            variant={backupStatus.state === 'error' ? 'destructive' : 'success'}
+            className="py-2 text-xs"
+          >
+            {backupStatus.text}
+          </Alert>
+        )}
       </SettingsCard>
     </div>
   );

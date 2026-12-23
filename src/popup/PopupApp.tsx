@@ -3,13 +3,13 @@ import {
   Calculator,
   ClipboardPaste,
   Globe,
+  Power,
   RefreshCw,
   Settings
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Alert from '@/components/smoothui/alert';
 import Badge, { StatusDot } from '@/components/smoothui/badge';
-import ButtonCopy from '@/components/smoothui/button-copy';
 import Input from '@/components/smoothui/input';
 import InputGroup, { InputGroupAddon } from '@/components/smoothui/input-group';
 import MotionSwitch from '@/components/smoothui/motion-switch';
@@ -20,6 +20,7 @@ import Tooltip from '@/components/smoothui/tooltip';
 import { cn } from '@/lib/utils';
 import { BrandMark } from '@/ui/components/BrandMark';
 import { CurrencyCombobox, type CurrencyComboboxOption } from '@/ui/components/CurrencyCombobox';
+import { LocalizedCopyButton } from '@/ui/components/LocalizedCopyButton';
 import {
   type ActiveSiteState,
   type ClipboardPort,
@@ -35,8 +36,7 @@ import {
   type StorageApi,
   type TabsPort
 } from '@/ui/lib/ext';
-
-const PRESET_AMOUNTS = ['25', '50', '100', '499'] as const;
+import { parseQuickInput } from '@/ui/lib/quickCalc';
 
 export interface PopupAppProps {
   storage?: StorageApi;
@@ -71,8 +71,9 @@ export function PopupApp({
   const [siteState, setSiteState] = useState<ActiveSiteState>({ kind: 'system', domain: null });
 
   const [calcValue, setCalcValue] = useState('100');
-  const [isSwapped, setIsSwapped] = useState(false);
-  const [customSource, setCustomSource] = useState<string | null>(null);
+  const [fromCode, setFromCode] = useState('USD');
+  const [toCode, setToCode] = useState('RUB');
+  const [pairTouched, setPairTouched] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [refreshFailed, setRefreshFailed] = useState(false);
   const [warningError, setWarningError] = useState<RateErrorInfo | null>(null);
@@ -89,9 +90,12 @@ export function PopupApp({
     ])
       .then(([loadedSettings, loadedRates, loadedSite]) => {
         if (!active) return;
+        const target = loadedSettings.targetCurrency || 'RUB';
         setSettings(loadedSettings);
         setRatesData(loadedRates);
         setSiteState(loadedSite);
+        setFromCode(target === 'USD' ? 'EUR' : 'USD');
+        setToCode(target);
         i18n.applyTheme(loadedSettings.theme || 'system', document);
         document.documentElement.setAttribute('lang', loadedSettings.language || 'ru');
         setReady(true);
@@ -124,7 +128,7 @@ export function PopupApp({
     [currencies, lang]
   );
 
-  const calcSourceOptions = useMemo<CurrencyComboboxOption[]>(
+  const calcCurrencyOptions = useMemo<CurrencyComboboxOption[]>(
     () =>
       currencies.listSelectableCurrencies(lang).map((item) => ({
         code: item.code,
@@ -139,90 +143,65 @@ export function PopupApp({
     [converter, settings, ratesData.rates]
   );
 
-  const defaultSourceCode = useMemo(() => {
-    if (customSource && customSource !== settings.targetCurrency) return customSource;
-    return settings.targetCurrency === 'USD' ? 'EUR' : 'USD';
-  }, [customSource, settings.targetCurrency]);
+  const calcEngine = useMemo(
+    () =>
+      converter.compile({
+        settings: { ...settings, targetCurrency: toCode },
+        rates: ratesData.rates
+      }),
+    [converter, settings, toCode, ratesData.rates]
+  );
+
+  const applyCalcInput = useCallback(
+    (raw: string) => {
+      const parsed = parseQuickInput(raw, currencies, engine);
+      if (parsed) {
+        const nextFrom = parsed.detectedCode;
+        setFromCode(nextFrom);
+        setToCode((prevTo) =>
+          prevTo === nextFrom ? (nextFrom === 'USD' ? 'EUR' : 'USD') : prevTo
+        );
+        setPairTouched(true);
+        setCalcValue(parsed.cleanAmount);
+        return;
+      }
+      setCalcValue(raw);
+    },
+    [currencies, engine]
+  );
 
   const evalResult = useMemo(
     () =>
-      engine.evaluate(calcValue, {
+      calcEngine.evaluate(calcValue, {
         ignoreEnabledFilter: true,
-        swapped: isSwapped,
-        defaultSource: defaultSourceCode
+        swapped: false,
+        defaultSource: fromCode
       }),
-    [calcValue, defaultSourceCode, engine, isSwapped]
+    [calcEngine, calcValue, fromCode]
   );
 
   const displayPair = useMemo(() => {
-    if (evalResult.ok) {
-      const fromRate = ratesData.rates[evalResult.from];
-      const toRate = ratesData.rates[evalResult.to];
-      const unitRate = fromRate > 0 && toRate > 0 ? toRate / fromRate : null;
-      return {
-        from: evalResult.from,
-        to: evalResult.to,
-        fromSymbol: evalResult.fromSymbol,
-        directionLabel: evalResult.directionLabel,
-        formatted: evalResult.formatted,
-        rateHint:
-          unitRate !== null
-            ? `1 ${evalResult.from} = ${unitRate >= 1 ? unitRate.toFixed(2) : unitRate.toFixed(4)} ${evalResult.to}`
-            : ''
-      };
-    }
-    const from = isSwapped ? settings.targetCurrency : defaultSourceCode;
-    const to = isSwapped ? defaultSourceCode : settings.targetCurrency;
+    const activeFrom = evalResult.ok ? evalResult.from : fromCode;
+    const activeTo = evalResult.ok ? evalResult.to : toCode;
+    const fromRate = ratesData.rates[activeFrom];
+    const toRate = ratesData.rates[activeTo];
+    const unitRate = fromRate > 0 && toRate > 0 ? toRate / fromRate : null;
     return {
-      from,
-      to,
-      fromSymbol: currencies.getSymbol(from),
-      directionLabel: `${from} → ${to}`,
-      formatted: '—',
-      rateHint: ''
+      from: activeFrom,
+      to: activeTo,
+      directionLabel: `${activeFrom} → ${activeTo}`,
+      formatted: evalResult.ok ? evalResult.formatted : '—',
+      rateHint:
+        evalResult.ok && unitRate !== null
+          ? `1 ${activeFrom} = ${unitRate >= 1 ? unitRate.toFixed(2) : unitRate.toFixed(4)} ${activeTo}`
+          : ''
     };
-  }, [
-    currencies,
-    defaultSourceCode,
-    evalResult,
-    isSwapped,
-    ratesData.rates,
-    settings.targetCurrency
-  ]);
+  }, [evalResult, fromCode, ratesData.rates, toCode]);
 
   const isSiteIgnored =
     siteState.kind === 'web' &&
     Boolean(siteState.domain) &&
     storage.isDomainIgnored(siteState.domain, settings.ignoredSites);
-
-  const siteStatus = useMemo(() => {
-    if (siteState.kind !== 'web' || !siteState.domain) {
-      return {
-        variant: 'secondary' as const,
-        dot: 'offline' as const,
-        label: i18n.t(lang, 'notSupported')
-      };
-    }
-    if (isSiteIgnored) {
-      return {
-        variant: 'warning' as const,
-        dot: 'away' as const,
-        label: i18n.t(lang, 'paused')
-      };
-    }
-    if (!settings.enabled) {
-      return {
-        variant: 'secondary' as const,
-        dot: 'offline' as const,
-        label: i18n.t(lang, 'globalDisabled')
-      };
-    }
-    return {
-      variant: 'success' as const,
-      dot: 'online' as const,
-      label: i18n.t(lang, 'active')
-    };
-  }, [i18n, isSiteIgnored, lang, settings.enabled, siteState.domain, siteState.kind]);
 
   const activeError = warningError ?? ratesData.lastError;
   const showAttribution = ratesData.source === 'open_er_api' || ratesData.source === 'public_api';
@@ -245,13 +224,36 @@ export function PopupApp({
   const handleTargetCurrencyChange = useCallback(
     async (nextTarget: string) => {
       setSettings((prev) => ({ ...prev, targetCurrency: nextTarget }));
+      if (!pairTouched || toCode !== nextTarget) {
+        setToCode(nextTarget);
+        if (fromCode === nextTarget) {
+          setFromCode(nextTarget === 'USD' ? 'EUR' : 'USD');
+        }
+      }
       await storage.saveSettings({ targetCurrency: nextTarget });
     },
-    [storage]
+    [fromCode, pairTouched, storage, toCode]
   );
 
+  const handleFromSelect = useCallback(
+    (code: string) => {
+      setPairTouched(true);
+      setFromCode(code);
+      if (code === toCode) {
+        setToCode(fromCode);
+      }
+    },
+    [fromCode, toCode]
+  );
+
+  const handleSwap = useCallback(() => {
+    setPairTouched(true);
+    setFromCode(toCode);
+    setToCode(fromCode);
+  }, [fromCode, toCode]);
+
   const handleOpenOptions = useCallback(
-    async (tab: 'general' | 'sites') => {
+    async (tab: 'general' | 'rates') => {
       await storage.setTargetOptionsTab(tab);
       runtime?.openOptionsPage?.();
     },
@@ -265,7 +267,7 @@ export function PopupApp({
     runtime.sendMessage({ action: 'refreshRates' }, async (response) => {
       const lastErr = runtime.lastError;
       setIsRefreshing(false);
-      if (!lastErr && response && response.success) {
+      if (!lastErr && response?.success) {
         const nextRates = await storage.getRates();
         setRatesData(nextRates);
         const respWarning = response.warning as RateErrorInfo | undefined;
@@ -286,12 +288,12 @@ export function PopupApp({
       if (!clipboard?.readText) return;
       const text = await clipboard.readText();
       if (text && text.trim().length > 0) {
-        setCalcValue(text.trim());
+        applyCalcInput(text.trim());
       }
     } catch {
       document.getElementById('calcInput')?.focus();
     }
-  }, [clipboard]);
+  }, [applyCalcInput, clipboard]);
 
   const handleCopy = useCallback(async () => {
     const text = displayPair.formatted.trim();
@@ -320,7 +322,7 @@ export function PopupApp({
 
   if (!ready) {
     return (
-      <div className="flex min-h-[260px] items-center justify-center p-4 text-muted-foreground text-xs">
+      <div className="flex min-h-[240px] items-center justify-center p-4 text-muted-foreground text-xs">
         {i18n.t(lang, 'loading')}
       </div>
     );
@@ -367,17 +369,49 @@ export function PopupApp({
 
       <Separator />
 
-      {/* Current Website Card */}
-      <section
-        id="currentSiteCard"
-        aria-labelledby="currentSiteLabel"
-        className="flex flex-col gap-1.5 rounded-xl border border-border bg-card px-3 py-2.5 shadow-xs"
-      >
-        <div className="flex items-center justify-between gap-2">
+      {/* Current Website / Global Off / System Page State */}
+      {!settings.enabled ? (
+        <section
+          id="globalOffStrip"
+          className="flex items-center justify-between gap-2 rounded-xl border border-border bg-secondary/70 px-3 py-2.5"
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <Power className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <span className="truncate font-medium text-foreground text-xs">
+              {i18n.t(lang, 'globalOffNotice')}
+            </span>
+          </div>
+          <SmoothButton
+            id="turnOnBtn"
+            type="button"
+            variant="candy"
+            color="accent"
+            size="xs"
+            onClick={() => handleGlobalToggle(true)}
+          >
+            {i18n.t(lang, 'turnOnBtn')}
+          </SmoothButton>
+        </section>
+      ) : siteState.kind !== 'web' || !siteState.domain ? (
+        <section
+          id="currentSiteCard"
+          className="flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2.5 text-muted-foreground text-xs"
+        >
+          <Globe className="size-3.5 shrink-0" aria-hidden="true" />
+          <span id="currentSiteHint" className="leading-snug">
+            {i18n.t(lang, 'systemTabNotice')}
+          </span>
+        </section>
+      ) : (
+        <section
+          id="currentSiteCard"
+          aria-labelledby="currentSiteLabel"
+          className="flex items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2.5 shadow-xs"
+        >
           <div className="flex min-w-0 flex-col gap-0.5">
             <span
               id="currentSiteLabel"
-              className="flex items-center gap-1 font-semibold text-[10px] text-muted-foreground uppercase tracking-wider"
+              className="flex items-center gap-1 font-medium text-[11px] text-muted-foreground"
             >
               <Globe className="size-3" aria-hidden="true" />
               {i18n.t(lang, 'currentWebsite')}
@@ -387,13 +421,19 @@ export function PopupApp({
                 id="currentSiteDomain"
                 className="max-w-[165px] truncate font-mono font-semibold text-foreground text-xs"
               >
-                {siteState.kind === 'web' && siteState.domain
-                  ? siteState.domain
-                  : i18n.t(lang, 'systemTab')}
+                {siteState.domain}
               </span>
-              <Badge id="currentSiteBadge" size="sm" variant={siteStatus.variant}>
-                <StatusDot size="sm" status={siteStatus.dot} pulse={siteStatus.dot === 'online'} />
-                <span>{siteStatus.label}</span>
+              <Badge
+                id="currentSiteBadge"
+                size="sm"
+                variant={isSiteIgnored ? 'warning' : 'success'}
+              >
+                <StatusDot
+                  size="sm"
+                  status={isSiteIgnored ? 'away' : 'online'}
+                  pulse={!isSiteIgnored}
+                />
+                <span>{i18n.t(lang, isSiteIgnored ? 'paused' : 'active')}</span>
               </Badge>
             </div>
           </div>
@@ -404,19 +444,12 @@ export function PopupApp({
             variant={isSiteIgnored ? 'candy' : 'outline'}
             color={isSiteIgnored ? 'accent' : undefined}
             size="xs"
-            disabled={siteState.kind !== 'web' || !siteState.domain}
             onClick={handleToggleSite}
           >
             {i18n.t(lang, isSiteIgnored ? 'resume' : 'pause')}
           </SmoothButton>
-        </div>
-
-        {siteState.kind !== 'web' && (
-          <p id="currentSiteHint" className="text-[11px] text-muted-foreground leading-snug">
-            {i18n.t(lang, 'systemPageHint')}
-          </p>
-        )}
-      </section>
+        </section>
+      )}
 
       {/* Target Currency Selector */}
       <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2 shadow-xs">
@@ -441,7 +474,7 @@ export function PopupApp({
         </div>
       </div>
 
-      {/* Quick Converter Card */}
+      {/* Quick Converter Card (explicit From/To pair, smart token stripping, no presets) */}
       <section
         aria-labelledby="quickCalcHeading"
         className="flex flex-col gap-2.5 rounded-xl border border-border bg-card p-3 shadow-xs"
@@ -449,7 +482,7 @@ export function PopupApp({
         <div className="flex items-center justify-between gap-2">
           <span
             id="quickCalcHeading"
-            className="flex items-center gap-1.5 font-semibold text-[11px] text-muted-foreground uppercase tracking-wider"
+            className="flex items-center gap-1.5 font-semibold text-foreground text-xs"
           >
             <Calculator className="size-3.5 text-brand-ink" aria-hidden="true" />
             <span>{i18n.t(lang, 'quickConvertTitle')}</span>
@@ -461,17 +494,14 @@ export function PopupApp({
             variant="outline"
             size="xs"
             aria-label={i18n.t(lang, 'swap')}
-            onClick={() => setIsSwapped((prev) => !prev)}
+            onClick={handleSwap}
             shape="pill"
             className="h-6 px-2 text-[11px]"
           >
             <span id="calcSwapText" className="font-mono font-semibold">
               {displayPair.directionLabel}
             </span>
-            <ArrowLeftRight
-              className={cn('size-3 transition-transform duration-200', isSwapped && 'rotate-180')}
-              aria-hidden="true"
-            />
+            <ArrowLeftRight className="size-3" aria-hidden="true" />
           </SmoothButton>
         </div>
 
@@ -480,16 +510,13 @@ export function PopupApp({
             <CurrencyCombobox
               id="calcSourceCurrency"
               value={displayPair.from}
-              options={calcSourceOptions}
+              options={calcCurrencyOptions}
               searchPlaceholder={i18n.t(lang, 'searchCurrencyPlaceholder')}
               emptyText={i18n.t(lang, 'noCurrencyMatches')}
-              onSelect={(code) => {
-                setCustomSource(code);
-                if (isSwapped) setIsSwapped(false);
-              }}
+              onSelect={handleFromSelect}
               compact
-              displayMode="symbol-only"
-              className="h-7 min-w-11 border-transparent bg-background/80 shadow-xs hover:bg-background"
+              displayMode="symbol-code"
+              className="h-7 border-transparent bg-background/90 shadow-xs hover:bg-background"
               aria-label={i18n.t(lang, 'quickCalcFromLabel')}
             />
           </InputGroupAddon>
@@ -497,7 +524,7 @@ export function PopupApp({
             id="calcInput"
             type="text"
             value={calcValue}
-            onChange={(e) => setCalcValue(e.target.value)}
+            onChange={(e) => applyCalcInput(e.target.value)}
             placeholder="100"
             aria-labelledby="quickCalcHeading"
             autoComplete="off"
@@ -521,34 +548,9 @@ export function PopupApp({
           </InputGroupAddon>
         </InputGroup>
 
-        <div className="flex items-center gap-1.5">
-          <span className="font-semibold text-[10px] text-muted-foreground uppercase tracking-wide">
-            {i18n.t(lang, 'presets')}
-          </span>
-          {PRESET_AMOUNTS.map((preset) => {
-            const isMatch = calcValue.trim() === preset;
-            return (
-              <button
-                key={preset}
-                type="button"
-                data-preset={preset}
-                onClick={() => setCalcValue(preset)}
-                className={cn(
-                  'preset-pill focus-ring rounded-md border px-2 py-0.5 font-mono font-medium text-[11px] transition-colors',
-                  isMatch
-                    ? 'border-brand/50 bg-brand/12 text-brand-ink'
-                    : 'border-border bg-secondary/50 text-muted-foreground hover:border-brand/40 hover:text-foreground'
-                )}
-              >
-                {preset}
-              </button>
-            );
-          })}
-        </div>
-
         <div className="flex items-center justify-between gap-2 rounded-xl border border-foreground/15 bg-secondary/70 px-3 py-2.5">
           <div className="flex min-w-0 flex-col">
-            <span className="font-semibold text-[10px] text-muted-foreground uppercase tracking-wider">
+            <span className="font-medium text-[11px] text-muted-foreground">
               {i18n.t(lang, 'convertedTotal')}
             </span>
             <output
@@ -570,11 +572,14 @@ export function PopupApp({
             )}
           </div>
 
-          <ButtonCopy
+          <LocalizedCopyButton
             id="calcCopyBtn"
             onCopy={handleCopy}
-            aria-label={i18n.t(lang, 'copy')}
-            className="h-8 w-8 shrink-0 rounded-lg border-foreground/15 bg-background text-foreground shadow-xs hover:bg-muted"
+            disabled={displayPair.formatted === '—'}
+            copyLabel={i18n.t(lang, 'copy')}
+            copiedLabel={i18n.t(lang, 'copied')}
+            failedLabel={i18n.t(lang, 'copyFailed')}
+            className="border-foreground/15 bg-background text-foreground shadow-xs hover:bg-muted"
           />
         </div>
       </section>
@@ -598,7 +603,7 @@ export function PopupApp({
                 id="rateSource"
                 type="button"
                 title={i18n.t(lang, 'openApiSettings')}
-                onClick={() => handleOpenOptions('sites')}
+                onClick={() => handleOpenOptions('rates')}
                 className="focus-ring w-fit truncate rounded text-left text-[10px] text-muted-foreground/80 transition-colors hover:text-brand-ink hover:underline"
               >
                 {`${i18n.t(lang, 'rateSource')}: ${i18n.formatRateSource(ratesData.source || 'default', lang)}`}

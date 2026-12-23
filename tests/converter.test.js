@@ -162,7 +162,7 @@ describe('CurrencyExt.converter - Boundaries, Case-Folding, AMD & Filters', () =
     assert.equal(emptyEngine.resolveHeader('Price (USD)'), null);
   });
 
-  it('enforces minimumAmount (default 0) across explicit, sibling, and table matches while keeping bare-number guards', () => {
+  it('enforces minimumAmount (default 0) in target currency across explicit, sibling, and table matches while keeping bare-number guards', () => {
     const defaultMinEngine = Converter.compile({
       settings: { targetCurrency: 'RUB', minimumAmount: 0, enabledCurrencies: ['USD'] },
       rates: MOCK_RATES
@@ -177,14 +177,14 @@ describe('CurrencyExt.converter - Boundaries, Case-Folding, AMD & Filters', () =
     assert.deepEqual(defaultMinEngine.scanText('Season 250', tableCtx), []);
     assert.equal(defaultMinEngine.scanText('250', tableCtx).length, 1);
 
-    // Raising minimumAmount to 10 skips $5 explicit and $8 sibling matches
-    const min10Engine = defaultMinEngine.withPatch({ settings: { minimumAmount: 10 } });
-    assert.deepEqual(min10Engine.scanText('$5'), []);
+    // Raising minimumAmount to 900 RUB skips $5 (450 RUB) and $8 (720 RUB), converts $15 (1350 RUB)
+    const min900Engine = defaultMinEngine.withPatch({ settings: { minimumAmount: 900 } });
+    assert.deepEqual(min900Engine.scanText('$5'), []);
     assert.deepEqual(
-      min10Engine.scanText('8', { siblingBefore: () => ({ code: 'USD', symbol: '$' }) }),
+      min900Engine.scanText('8', { siblingBefore: () => ({ code: 'USD', symbol: '$' }) }),
       []
     );
-    assert.equal(min10Engine.scanText('$15').length, 1);
+    assert.equal(min900Engine.scanText('$15').length, 1);
   });
 
   it('honors assumeDollarIsUSD=false across inline, sibling, and table headers while keeping US$', () => {
@@ -333,20 +333,27 @@ describe('CurrencyExt.converter - evaluate() for Quick Calculator & Live Sandbox
     assert.equal(swapped.formatted, '$100');
   });
 
-  it('reports disabled_currency and filteredByMinimum accurately in Live Sandbox (ignoreEnabledFilter: false)', () => {
+  it('reports disabled_currency, same_currency, and target-currency filteredByMinimum accurately in Live Preview (ignoreEnabledFilter: false)', () => {
     const disabledEur = restrictedEngine.evaluate('50 EUR', { ignoreEnabledFilter: false });
     assert.equal(disabledEur.ok, false);
     assert.equal(disabledEur.reason, 'disabled_currency');
     assert.equal(disabledEur.from, 'EUR');
 
-    // $5 is below minimumAmount=10: preview leaves inline text unconverted while reporting filteredByMinimum=true
-    const belowMin = restrictedEngine.evaluate('$5', { ignoreEnabledFilter: false });
+    // Same-currency input (RUB -> RUB) reports same_currency to match webpage behavior
+    const sameCurr = restrictedEngine.evaluate('500 ₽', { ignoreEnabledFilter: false });
+    assert.equal(sameCurr.ok, false);
+    assert.equal(sameCurr.reason, 'same_currency');
+    assert.equal(sameCurr.from, 'RUB');
+
+    // minimumAmount=1000 RUB skips $5 (450 RUB), converts $20 (1800 RUB)
+    const minRubEngine = restrictedEngine.withPatch({ settings: { minimumAmount: 1000 } });
+    const belowMin = minRubEngine.evaluate('$5', { ignoreEnabledFilter: false });
     assert.equal(belowMin.ok, true);
     assert.equal(belowMin.filteredByMinimum, true);
     assert.equal(belowMin.formatted, '450 ₽');
     assert.equal(belowMin.preview, '$5');
 
-    const aboveMin = restrictedEngine.evaluate('$20', { ignoreEnabledFilter: false });
+    const aboveMin = minRubEngine.evaluate('$20', { ignoreEnabledFilter: false });
     assert.equal(aboveMin.ok, true);
     assert.equal(aboveMin.filteredByMinimum, false);
     assert.equal(aboveMin.preview, '$20 (1 800 ₽)');

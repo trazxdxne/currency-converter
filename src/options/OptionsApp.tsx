@@ -20,16 +20,18 @@ import { LiveSandbox } from './components/LiveSandbox';
 import { CurrenciesTab } from './tabs/CurrenciesTab';
 import { FormattingTab } from './tabs/FormattingTab';
 import { GeneralTab } from './tabs/GeneralTab';
-import { SitesApiTab } from './tabs/SitesApiTab';
+import { RatesTab } from './tabs/RatesTab';
+import { SitesTab } from './tabs/SitesTab';
 
-const TAB_IDS = ['general', 'currencies', 'formatting', 'sites'] as const;
+const TAB_IDS = ['general', 'currencies', 'format', 'sites', 'rates'] as const;
 type TabId = (typeof TAB_IDS)[number];
 type SaveState = 'saved' | 'saving' | 'error';
 
 function normalizeTab(raw: string | null | undefined): TabId | null {
   if (!raw) return null;
   const cleaned = raw.replace(/^#/, '').trim();
-  if (cleaned === 'advanced') return 'sites';
+  if (cleaned === 'formatting') return 'format';
+  if (cleaned === 'advanced') return 'rates';
   return (TAB_IDS as readonly string[]).includes(cleaned) ? (cleaned as TabId) : null;
 }
 
@@ -66,6 +68,7 @@ export function OptionsApp({
   const [secrets, setSecrets] = useState<Record<string, string>>({});
   const [saveState, setSaveState] = useState<SaveState>('saved');
   const [liveInput, setLiveInput] = useState('$149.99');
+  const [liveTouched, setLiveTouched] = useState(false);
   const [testStatus, setTestStatus] = useState<{
     state: 'hidden' | 'testing' | 'ok' | 'error';
     text: string;
@@ -112,6 +115,7 @@ export function OptionsApp({
         setSettings(loadedSettings);
         setRatesData(loadedRates);
         setSecrets(secretMap);
+        setLiveInput(loadedSettings.targetCurrency === 'USD' ? '€149.99' : '$149.99');
         settingsRef.current = loadedSettings;
         secretsRef.current = secretMap;
         lastSavedRef.current = {
@@ -216,10 +220,8 @@ export function OptionsApp({
           await persistSecret(nextProvider, nextSecret);
         }
 
-        if (providerChanged) {
-          if (prev.provider === 'custom' && nextProvider !== 'custom') {
-            await cleanupUnusedOrigin(prev.customOrigin, null);
-          }
+        if (providerChanged && prev.provider === 'custom' && nextProvider !== 'custom') {
+          await cleanupUnusedOrigin(prev.customOrigin, null);
         }
 
         lastSavedRef.current = {
@@ -249,6 +251,9 @@ export function OptionsApp({
     (patch: Partial<ExtensionSettings>, options?: { immediateTheme?: boolean }) => {
       setSettings((prev) => {
         const next = { ...prev, ...patch };
+        if (patch.targetCurrency && !liveTouched) {
+          setLiveInput(patch.targetCurrency === 'USD' ? '€149.99' : '$149.99');
+        }
         settingsRef.current = next;
         if (options?.immediateTheme || patch.theme) {
           i18n.applyTheme(next.theme || 'system', document);
@@ -260,7 +265,7 @@ export function OptionsApp({
       });
       scheduleAutoSave();
     },
-    [i18n, scheduleAutoSave]
+    [i18n, liveTouched, scheduleAutoSave]
   );
 
   const handleProviderChange = useCallback(
@@ -284,114 +289,109 @@ export function OptionsApp({
     [scheduleAutoSave]
   );
 
-  const handleRunProviderTest = useCallback(
-    async (persistAfterSuccess: boolean) => {
-      const draft = settingsRef.current;
-      const currentLang = draft.language || 'ru';
-      const providerId = draft.rateProvider || 'auto';
-      const isCustom = providerId === 'custom';
-      const meta = providers.getProvider(providerId);
-      const secret = String(secretsRef.current[providerId] || '').trim();
-      const customCfg = isCustom ? draft.customApiConfig : null;
+  const handleRunProviderTest = useCallback(async () => {
+    const draft = settingsRef.current;
+    const currentLang = draft.language || 'ru';
+    const providerId = draft.rateProvider || 'auto';
+    const isCustom = providerId === 'custom';
+    const meta = providers.getProvider(providerId);
+    const secret = String(secretsRef.current[providerId] || '').trim();
+    const customCfg = isCustom ? draft.customApiConfig : null;
 
-      let targetOrigin: string | null = null;
-      if (isCustom) {
-        const validated = providers.validateCustomConfig(customCfg);
-        if (!validated.ok) {
-          setTestStatus({
-            state: 'error',
-            text: `${i18n.t(currentLang, 'testFailedPrefix')}${i18n.formatSyncError(validated.error, currentLang)}`
-          });
-          return;
-        }
-        targetOrigin = validated.origin;
-      } else if (meta) {
-        if (meta.requiresKey && !secret) {
-          setTestStatus({
-            state: 'error',
-            text: `${i18n.t(currentLang, 'testFailedPrefix')}${i18n.formatSyncError('missing_api_key', currentLang)}`
-          });
-          return;
-        }
-        targetOrigin = providers.toOriginPattern(meta.url);
-      }
-
-      if (targetOrigin && !providers.isBuiltinHost(targetOrigin) && permissions) {
-        let granted = false;
-        try {
-          granted = await permissions.request({ origins: [targetOrigin] });
-        } catch {
-          granted = false;
-        }
-        if (!granted) {
-          setTestStatus({
-            state: 'error',
-            text: `${i18n.t(currentLang, 'testFailedPrefix')}${i18n.formatSyncError('permission_required', currentLang)}`
-          });
-          return;
-        }
-      }
-
-      setTestStatus({ state: 'testing', text: i18n.t(currentLang, 'testingConnection') });
-      try {
-        const response = await sendRuntimePromise(runtime, {
-          action: 'testProvider',
-          providerId,
-          customApiConfig: customCfg,
-          secret
-        });
-        if (!response?.ok) {
-          const code = typeof response?.error === 'string' ? response.error : 'network';
-          const status = typeof response?.status === 'number' ? response.status : undefined;
-          setTestStatus({
-            state: 'error',
-            text: `${i18n.t(currentLang, 'testFailedPrefix')}${i18n.formatSyncError(code, currentLang, status)}`
-          });
-          return;
-        }
-
-        const ratesMap = (response.rates as Record<string, number> | undefined) || {};
-        const targetCode = draft.targetCurrency || 'RUB';
-        const targetRate = ratesMap[targetCode];
-        const sample =
-          targetRate > 0
-            ? `1 USD = ${targetRate >= 1 ? targetRate.toFixed(2) : targetRate.toFixed(4)} ${targetCode}`
-            : 'USD = 1';
-        const count =
-          typeof response.count === 'number' ? response.count : Object.keys(ratesMap).length;
-        setTestStatus({
-          state: 'ok',
-          text: i18n.t(currentLang, 'testSuccess', { n: count, sample })
-        });
-
-        if (persistAfterSuccess) {
-          await storage.saveSettings(draft);
-          if (secret || isCustom || meta?.requiresKey) {
-            await persistSecret(providerId, secret);
-          }
-          if (isCustom && targetOrigin) {
-            await cleanupUnusedOrigin(lastSavedRef.current.customOrigin, targetOrigin);
-          }
-          lastSavedRef.current = {
-            provider: providerId,
-            customOrigin: isCustom ? targetOrigin : lastSavedRef.current.customOrigin,
-            secret,
-            interval: draft.refreshInterval
-          };
-          await sendRuntimePromise(runtime, { action: 'refreshRates' });
-          const nextRates = await storage.getRates();
-          setRatesData(nextRates);
-          setSaveState('saved');
-        }
-      } catch {
+    let targetOrigin: string | null = null;
+    if (isCustom) {
+      const validated = providers.validateCustomConfig(customCfg);
+      if (!validated.ok) {
         setTestStatus({
           state: 'error',
-          text: `${i18n.t(currentLang, 'testFailedPrefix')}${i18n.formatSyncError('network', currentLang)}`
+          text: `${i18n.t(currentLang, 'testFailedPrefix')}${i18n.formatSyncError(validated.error, currentLang)}`
         });
+        return;
       }
-    },
-    [cleanupUnusedOrigin, i18n, permissions, persistSecret, providers, runtime, storage]
-  );
+      targetOrigin = validated.origin;
+    } else if (meta) {
+      if (meta.requiresKey && !secret) {
+        setTestStatus({
+          state: 'error',
+          text: `${i18n.t(currentLang, 'testFailedPrefix')}${i18n.formatSyncError('missing_api_key', currentLang)}`
+        });
+        return;
+      }
+      targetOrigin = providers.toOriginPattern(meta.url);
+    }
+
+    if (targetOrigin && !providers.isBuiltinHost(targetOrigin) && permissions) {
+      let granted = false;
+      try {
+        granted = await permissions.request({ origins: [targetOrigin] });
+      } catch {
+        granted = false;
+      }
+      if (!granted) {
+        setTestStatus({
+          state: 'error',
+          text: `${i18n.t(currentLang, 'testFailedPrefix')}${i18n.formatSyncError('permission_required', currentLang)}`
+        });
+        return;
+      }
+    }
+
+    setTestStatus({ state: 'testing', text: i18n.t(currentLang, 'testingConnection') });
+    try {
+      const response = await sendRuntimePromise(runtime, {
+        action: 'testProvider',
+        providerId,
+        customApiConfig: customCfg,
+        secret
+      });
+      if (!response?.ok) {
+        const code = typeof response?.error === 'string' ? response.error : 'network';
+        const status = typeof response?.status === 'number' ? response.status : undefined;
+        setTestStatus({
+          state: 'error',
+          text: `${i18n.t(currentLang, 'testFailedPrefix')}${i18n.formatSyncError(code, currentLang, status)}`
+        });
+        return;
+      }
+
+      const ratesMap = (response.rates as Record<string, number> | undefined) || {};
+      const targetCode = draft.targetCurrency || 'RUB';
+      const targetRate = ratesMap[targetCode];
+      const sample =
+        targetRate > 0
+          ? `1 USD = ${targetRate >= 1 ? targetRate.toFixed(2) : targetRate.toFixed(4)} ${targetCode}`
+          : 'USD = 1';
+      const count =
+        typeof response.count === 'number' ? response.count : Object.keys(ratesMap).length;
+      setTestStatus({
+        state: 'ok',
+        text: i18n.t(currentLang, 'testSuccess', { n: count, sample })
+      });
+
+      await storage.saveSettings(draft);
+      if (secret || isCustom || meta?.requiresKey) {
+        await persistSecret(providerId, secret);
+      }
+      if (isCustom && targetOrigin) {
+        await cleanupUnusedOrigin(lastSavedRef.current.customOrigin, targetOrigin);
+      }
+      lastSavedRef.current = {
+        provider: providerId,
+        customOrigin: isCustom ? targetOrigin : lastSavedRef.current.customOrigin,
+        secret,
+        interval: draft.refreshInterval
+      };
+      await sendRuntimePromise(runtime, { action: 'refreshRates' });
+      const nextRates = await storage.getRates();
+      setRatesData(nextRates);
+      setSaveState('saved');
+    } catch {
+      setTestStatus({
+        state: 'error',
+        text: `${i18n.t(currentLang, 'testFailedPrefix')}${i18n.formatSyncError('network', currentLang)}`
+      });
+    }
+  }, [cleanupUnusedOrigin, i18n, permissions, persistSecret, providers, runtime, storage]);
 
   const handleExportSettings = useCallback(() => {
     const draft = settingsRef.current;
@@ -437,12 +437,17 @@ export function OptionsApp({
   );
 
   const handleResetSettings = useCallback(async () => {
-    const defaults = storage.normalizeSettingsRecord(
-      storage.DEFAULT_SETTINGS as unknown as Record<string, unknown>
-    );
+    const current = settingsRef.current;
+    const defaults = storage.normalizeSettingsRecord({
+      ...(storage.DEFAULT_SETTINGS as unknown as Record<string, unknown>),
+      language: current.language,
+      theme: current.theme
+    });
     await storage.saveSettings(defaults);
     settingsRef.current = defaults;
     setSettings(defaults);
+    setLiveInput(defaults.targetCurrency === 'USD' ? '€149.99' : '$149.99');
+    setLiveTouched(false);
     i18n.applyTheme(defaults.theme || 'system', document);
     document.documentElement.setAttribute('lang', defaults.language || 'ru');
     setSaveState('saved');
@@ -527,17 +532,20 @@ export function OptionsApp({
                 aria-label={i18n.t(lang, 'tabsAriaLabel')}
                 className="mb-4"
               >
-                <TabsTab id="tab-general" value="general" className="py-2 text-xs">
+                <TabsTab id="tab-general" value="general" className="px-2 py-2 text-xs">
                   {i18n.t(lang, 'tabGeneral')}
                 </TabsTab>
-                <TabsTab id="tab-currencies" value="currencies" className="py-2 text-xs">
+                <TabsTab id="tab-currencies" value="currencies" className="px-2 py-2 text-xs">
                   {i18n.t(lang, 'tabCurrencies')}
                 </TabsTab>
-                <TabsTab id="tab-formatting" value="formatting" className="py-2 text-xs">
-                  {i18n.t(lang, 'tabFormatting')}
+                <TabsTab id="tab-format" value="format" className="px-2 py-2 text-xs">
+                  {i18n.t(lang, 'tabFormat')}
                 </TabsTab>
-                <TabsTab id="tab-sites" value="sites" className="py-2 text-xs">
+                <TabsTab id="tab-sites" value="sites" className="px-2 py-2 text-xs">
                   {i18n.t(lang, 'tabSites')}
+                </TabsTab>
+                <TabsTab id="tab-rates" value="rates" className="px-2 py-2 text-xs">
+                  {i18n.t(lang, 'tabRates')}
                 </TabsTab>
                 <TabsIndicator />
               </TabsList>
@@ -548,7 +556,11 @@ export function OptionsApp({
                   engine={engine}
                   targetOptions={targetOptions}
                   i18n={i18n}
+                  backupStatus={backupStatus}
                   onPatch={handlePatch}
+                  onExportSettings={handleExportSettings}
+                  onImportSettings={handleImportSettings}
+                  onResetSettings={handleResetSettings}
                 />
               </TabsPanel>
 
@@ -561,26 +573,30 @@ export function OptionsApp({
                 />
               </TabsPanel>
 
-              <TabsPanel id="panel-formatting" value="formatting" animated>
-                <FormattingTab settings={settings} i18n={i18n} onPatch={handlePatch} />
+              <TabsPanel id="panel-format" value="format" animated>
+                <FormattingTab
+                  settings={settings}
+                  engine={engine}
+                  i18n={i18n}
+                  onPatch={handlePatch}
+                />
               </TabsPanel>
 
               <TabsPanel id="panel-sites" value="sites" animated>
-                <SitesApiTab
+                <SitesTab settings={settings} storage={storage} i18n={i18n} onPatch={handlePatch} />
+              </TabsPanel>
+
+              <TabsPanel id="panel-rates" value="rates" animated>
+                <RatesTab
                   settings={settings}
                   secretValue={secrets[settings.rateProvider || 'auto'] || ''}
                   providers={providers}
-                  storage={storage}
                   i18n={i18n}
                   testStatus={testStatus}
-                  backupStatus={backupStatus}
                   onPatch={handlePatch}
                   onSecretChange={handleSecretChange}
                   onProviderChange={handleProviderChange}
                   onRunProviderTest={handleRunProviderTest}
-                  onExportSettings={handleExportSettings}
-                  onImportSettings={handleImportSettings}
-                  onResetSettings={handleResetSettings}
                 />
               </TabsPanel>
             </TabsRoot>
@@ -588,7 +604,10 @@ export function OptionsApp({
 
           <LiveSandbox
             value={liveInput}
-            onChange={setLiveInput}
+            onChange={(next) => {
+              setLiveTouched(true);
+              setLiveInput(next);
+            }}
             engine={engine}
             settings={settings}
             i18n={i18n}
