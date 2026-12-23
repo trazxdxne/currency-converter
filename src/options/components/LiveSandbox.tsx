@@ -1,4 +1,3 @@
-import Alert from '@/components/smoothui/alert';
 import { StatusDot } from '@/components/smoothui/badge';
 import Input from '@/components/smoothui/input';
 import MotionSwitch from '@/components/smoothui/motion-switch';
@@ -20,8 +19,10 @@ export function LiveSandbox({ value, onChange, engine, settings, i18n }: LiveSan
 
   const sampleInputs =
     settings.targetCurrency === 'USD'
-      ? (['€149.99', '£42', '€1.5k', '500,- €'] as const)
-      : (['$149.99', '$1.5k', '500,- €', '£42'] as const);
+      ? (['€149.99', '£85', '€1.5k'] as const)
+      : settings.targetCurrency === 'EUR'
+        ? (['$149.99', '£85', '$1.5k'] as const)
+        : (['$149.99', '€85', '$1.5k'] as const);
 
   const previewText = (() => {
     if (!rawText || !result) return '—';
@@ -110,8 +111,8 @@ export function LiveSandbox({ value, onChange, engine, settings, i18n }: LiveSan
                 className={cn(
                   'focus-ring rounded-md border px-2 py-0.5 font-mono text-[11px] transition-colors',
                   rawText === sample
-                    ? 'border-brand/50 bg-brand/12 text-brand-ink'
-                    : 'border-border bg-secondary/50 text-muted-foreground hover:border-brand/40 hover:text-foreground'
+                    ? 'border-foreground bg-foreground font-semibold text-background'
+                    : 'border-border bg-secondary/40 text-muted-foreground hover:border-foreground/40 hover:text-foreground'
                 )}
               >
                 {sample}
@@ -166,9 +167,9 @@ export function LiveSandbox({ value, onChange, engine, settings, i18n }: LiveSan
           </div>
         </div>
 
-        <Alert variant="info" className="py-2.5 text-[11px] leading-snug">
+        <p className="text-[11px] text-muted-foreground leading-snug">
           {i18n.t(lang, 'sandboxNote')}
-        </Alert>
+        </p>
       </div>
     </aside>
   );

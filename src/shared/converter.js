@@ -141,6 +141,8 @@
       return Number.isFinite(n) ? n : fallback;
     }
 
+    const DOLLAR_CURRENCIES = new Set(['USD', 'CAD', 'AUD', 'NZD', 'SGD', 'HKD', 'none']);
+
     /** @param {Record<string, any> | null | undefined} raw */
     function normalizeSettings(raw) {
       /** @type {Record<string, any>} */
@@ -152,12 +154,7 @@
       const target = Currencies.normalizeCurrencyCode(String(merged.targetCurrency));
       merged.targetCurrency = target || 'RUB';
       const rawDollar = raw?.dollarCurrency;
-      if (
-        rawDollar === 'USD' ||
-        rawDollar === 'CAD' ||
-        rawDollar === 'AUD' ||
-        rawDollar === 'none'
-      ) {
+      if (DOLLAR_CURRENCIES.has(rawDollar)) {
         merged.dollarCurrency = rawDollar;
       } else {
         merged.dollarCurrency = merged.assumeDollarIsUSD === false ? 'none' : 'USD';
@@ -446,7 +443,8 @@
         out[code] = filtered.map(toRegex);
       }
       if (
-        (dollarCurrency === 'CAD' || dollarCurrency === 'AUD') &&
+        dollarCurrency !== 'USD' &&
+        dollarCurrency !== 'none' &&
         isEnabled(dollarCurrency) &&
         usdDollarKeywords.length > 0
       ) {

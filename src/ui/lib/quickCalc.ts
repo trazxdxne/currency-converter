@@ -40,6 +40,12 @@ export function parseQuickInput(
     normalized === 'USD' ? 'US$' : '',
     normalized === 'CAD' ? 'C$' : '',
     normalized === 'AUD' ? 'A$' : '',
+    normalized === 'NZD' ? 'NZ$' : '',
+    normalized === 'SGD' ? 'S$' : '',
+    normalized === 'HKD' ? 'HK$' : '',
+    normalized === 'BRL' ? 'R$' : '',
+    normalized === 'UAH' ? 'грн.' : '',
+    normalized === 'UAH' ? 'грн' : '',
     normalized === 'RUB' ? 'руб.' : '',
     normalized === 'RUB' ? 'руб' : ''
   ]

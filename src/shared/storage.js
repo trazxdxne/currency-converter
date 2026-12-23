@@ -38,7 +38,7 @@
      */
 
     /**
-     * @typedef {'USD' | 'CAD' | 'AUD' | 'none'} DollarCurrency
+     * @typedef {'USD' | 'CAD' | 'AUD' | 'NZD' | 'SGD' | 'HKD' | 'none'} DollarCurrency
      *
      * @typedef {Object} ExtensionSettings
      * @property {number} schemaVersion
@@ -283,6 +283,8 @@
       };
     }
 
+    const DOLLAR_CURRENCIES = new Set(['USD', 'CAD', 'AUD', 'NZD', 'SGD', 'HKD', 'none']);
+
     /**
      * Sanitizes raw sync storage data into a complete, immutable-safe `ExtensionSettings` object.
      * @param {Record<string, any>} raw
@@ -295,15 +297,11 @@
       const throttleRaw = Number(raw.throttleMs);
       const refreshRaw = Number.parseInt(String(raw.refreshInterval ?? ''), 10);
       /** @type {DollarCurrency} */
-      const dollarCurrency =
-        raw.dollarCurrency === 'USD' ||
-        raw.dollarCurrency === 'CAD' ||
-        raw.dollarCurrency === 'AUD' ||
-        raw.dollarCurrency === 'none'
-          ? raw.dollarCurrency
-          : raw.assumeDollarIsUSD === false
-            ? 'none'
-            : 'USD';
+      const dollarCurrency = DOLLAR_CURRENCIES.has(raw.dollarCurrency)
+        ? raw.dollarCurrency
+        : raw.assumeDollarIsUSD === false
+          ? 'none'
+          : 'USD';
 
       return {
         schemaVersion: SCHEMA_VERSION,

@@ -49,10 +49,17 @@ export function GeneralTab({
   const [resetDialogOpen, setResetDialogOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const sampleEval = engine.evaluate('$99.99', { ignoreEnabledFilter: true });
+  const sampleSource = settings.targetCurrency === 'USD' ? '€99.99' : '$99.99';
+  const sampleEval = engine.evaluate(sampleSource, { ignoreEnabledFilter: true });
   const sampleConverted = engine.formatAmount(sampleEval.ok ? sampleEval.converted : 8999);
-  const appendExample = `$99.99 (${sampleConverted})`;
+  const appendExample = `${sampleSource} (${sampleConverted})`;
   const replaceExample = sampleConverted;
+  const throttleShortKey = `throttleShort${settings.throttleMs}`;
+  const throttleBadgeText = [50, 150, 300, 500, 1000].includes(settings.throttleMs)
+    ? i18n.t(lang, throttleShortKey)
+    : lang === 'ru'
+      ? `${settings.throttleMs} мс`
+      : `${settings.throttleMs} ms`;
 
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -177,9 +184,7 @@ export function GeneralTab({
               <Gauge className="size-4 text-brand-ink" aria-hidden="true" />
               <span>{i18n.t(lang, 'performanceCardTitle')}</span>
               <span className="rounded-full bg-muted px-2 py-0.5 font-mono text-[11px] text-muted-foreground">
-                {settings.throttleMs >= 1000
-                  ? `${settings.throttleMs / 1000}s`
-                  : `${settings.throttleMs} ms`}
+                {throttleBadgeText}
               </span>
             </span>
           </CollapsibleTrigger>

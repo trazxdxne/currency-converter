@@ -73,7 +73,10 @@
       CAD: 1.37,
       AUD: 1.52,
       CHF: 0.89,
-      AMD: 390
+      AMD: 390,
+      NZD: 1.68,
+      SGD: 1.34,
+      HKD: 7.8
     });
 
     /** @type {Readonly<Record<string, string>>} */
@@ -84,7 +87,7 @@
       RUB: '₽',
       CZK: 'Kč',
       PLN: 'zł',
-      UAH: 'грн',
+      UAH: '₴',
       KZT: '₸',
       BYN: 'Br',
       GEL: '₾',
@@ -98,11 +101,42 @@
       ILS: '₪',
       INR: '₹',
       KRW: '₩',
-      THB: '฿'
+      THB: '฿',
+      SEK: 'kr',
+      NOK: 'kr',
+      DKK: 'kr',
+      AED: 'د.إ',
+      SAR: '﷼',
+      BRL: 'R$',
+      AZN: '₼',
+      UZS: "so'm",
+      KGS: 'с',
+      TJS: 'SM',
+      NZD: 'NZ$',
+      SGD: 'S$',
+      HKD: 'HK$',
+      ZAR: 'R',
+      IDR: 'Rp',
+      MYR: 'RM',
+      PHP: '₱'
     });
 
     /** @type {ReadonlyArray<string>} */
-    const PREFIX_SYMBOL_CURRENCIES = Object.freeze(['USD', 'GBP', 'CAD', 'AUD']);
+    const PREFIX_SYMBOL_CURRENCIES = Object.freeze([
+      'USD',
+      'GBP',
+      'CAD',
+      'AUD',
+      'NZD',
+      'SGD',
+      'HKD',
+      'BRL',
+      'PHP',
+      'INR',
+      'ILS',
+      'KRW',
+      'THB'
+    ]);
 
     /** @type {ReadonlySet<string>} */
     const PREFIX_SYMBOL_SET = new Set(PREFIX_SYMBOL_CURRENCIES);
@@ -148,6 +182,7 @@
       PLN: 'PLN',
       '₴': 'UAH',
       грн: 'UAH',
+      'грн.': 'UAH',
       гривен: 'UAH',
       гривны: 'UAH',
       гривна: 'UAH',
@@ -181,20 +216,28 @@
       '₩': 'KRW',
       KRW: 'KRW',
       NZD: 'NZD',
+      NZ$: 'NZD',
       SGD: 'SGD',
+      S$: 'SGD',
       '฿': 'THB',
       THB: 'THB',
       ZAR: 'ZAR',
       BRL: 'BRL',
+      R$: 'BRL',
       HKD: 'HKD',
+      HK$: 'HKD',
       IDR: 'IDR',
+      Rp: 'IDR',
       MYR: 'MYR',
+      RM: 'MYR',
       PHP: 'PHP',
+      '₱': 'PHP',
       AED: 'AED',
       SAR: 'SAR',
       '֏': 'AMD',
       AMD: 'AMD',
       AZN: 'AZN',
+      '₼': 'AZN',
       UZS: 'UZS',
       KGS: 'KGS',
       TJS: 'TJS'

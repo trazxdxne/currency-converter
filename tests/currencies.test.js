@@ -31,12 +31,24 @@ describe('CurrencyExt.currencies - Catalog & Metadata', () => {
     assert.equal(Currencies.getSymbol('RUB'), '₽');
     assert.equal(Currencies.getSymbol('USD'), '$');
     assert.equal(Currencies.getSymbol('PLN'), 'zł');
+    assert.equal(Currencies.getSymbol('UAH'), '₴');
+    assert.equal(Currencies.getSymbol('AZN'), '₼');
+    assert.equal(Currencies.getSymbol('PHP'), '₱');
+    assert.equal(Currencies.getSymbol('BRL'), 'R$');
+    assert.equal(Currencies.getSymbol('NZD'), 'NZ$');
+    assert.equal(Currencies.getSymbol('SGD'), 'S$');
+    assert.equal(Currencies.getSymbol('HKD'), 'HK$');
     assert.equal(Currencies.getSymbol('XYZ'), 'XYZ');
+
+    assert.equal(Currencies.DEFAULT_SYMBOL_MAP['₼'], 'AZN');
+    assert.equal(Currencies.DEFAULT_SYMBOL_MAP['₱'], 'PHP');
+    assert.equal(Currencies.DEFAULT_SYMBOL_MAP.грн, 'UAH');
 
     assert.equal(Currencies.isPrefixSymbol('USD'), true);
     assert.equal(Currencies.isPrefixSymbol('GBP'), true);
     assert.equal(Currencies.isPrefixSymbol('CAD'), true);
     assert.equal(Currencies.isPrefixSymbol('AUD'), true);
+    assert.equal(Currencies.isPrefixSymbol('NZD'), true);
     assert.equal(Currencies.isPrefixSymbol('RUB'), false);
     assert.equal(Currencies.isPrefixSymbol('EUR'), false);
   });
