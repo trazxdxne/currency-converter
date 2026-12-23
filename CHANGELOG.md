@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.1.0](https://github.com/trazxdxne/currency-converter/compare/v3.0.0...v3.1.0) (2026-12-23)
+
+
+### Features
+
+* migrate extension UI to monochrome SmoothUI and redesign currency logic ([d2356fa](https://github.com/trazxdxne/currency-converter/commit/d2356faef229c3bc2507c1deef375337d888c80e))
+* redesign extension UX flows, 5-tab layout, and RU/EN microcopy ([70055d5](https://github.com/trazxdxne/currency-converter/commit/70055d5f11e633117da73b0f2b22dcb45c335f55))
+
+
+### Bug Fixes
+
+* resolve npm audit vulnerabilities, Biome postinstall, and Vite 8 warnings ([da7ef54](https://github.com/trazxdxne/currency-converter/commit/da7ef5432419f4fe0be41e8ad46eba16803cb053))
+* **ui:** add authentic currency signs, bare-$ menu, and UX polish ([28a3e6c](https://github.com/trazxdxne/currency-converter/commit/28a3e6c1792da83890f859e790f40e5c822ee068))
+
 ## [3.0.0] - 2026-12-20
 
 ### Added
