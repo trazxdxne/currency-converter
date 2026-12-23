@@ -58,6 +58,10 @@ describe('CurrencyExt.i18n - Dictionary Parity & Neutral Copy', () => {
     assert.match(I18n.formatSyncError('http_401', 'en'), /API key/);
     assert.match(I18n.formatSyncError('http_error', 'en', 502), /502/);
     assert.match(I18n.formatSyncError('permission_required', 'ru'), /доступ/i);
+    assert.equal(I18n.formatCadence('24h', 'ru'), '24 ч');
+    assert.equal(I18n.formatCadence('24h / 5m', 'ru'), '24 ч / 5 мин');
+    assert.equal(I18n.formatCadence('24h / 5m', 'en'), '24h / 5m');
+    assert.equal(I18n.formatCadence('', 'ru'), '');
     assert.equal(I18n.t('ru', 'nonExistentKey'), 'nonExistentKey');
     assert.equal(/** @type {any} */ (I18n).getTranslation, undefined);
     assert.equal(/** @type {any} */ (globalThis).CurrencyI18n, undefined);

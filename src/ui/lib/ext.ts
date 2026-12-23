@@ -4,7 +4,7 @@ import '../../shared/storage.js';
 import '../../shared/converter.js';
 import '../../shared/i18n.js';
 
-export type DollarCurrency = 'USD' | 'CAD' | 'AUD' | 'none';
+export type DollarCurrency = 'USD' | 'CAD' | 'AUD' | 'NZD' | 'SGD' | 'HKD' | 'none';
 export type DisplayMode = 'append' | 'replace';
 export type RoundingMode = 'smart' | '0' | '2' | 'none';
 export type RoundingDirection = 'round' | 'up' | 'down';
@@ -243,6 +243,7 @@ export interface I18nApi {
   formatRelativeTime: (timestamp: number, lang?: string, nowMs?: number) => string;
   formatRateSource: (source: string, lang?: string) => string;
   formatSyncError: (code: string, lang?: string, status?: number) => string;
+  formatCadence: (cadence: string, lang?: string) => string;
 }
 
 export interface CurrencyExtNamespace {

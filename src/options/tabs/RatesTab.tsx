@@ -175,7 +175,10 @@ export function RatesTab({
               </span>
               <span className="font-mono text-[11px] text-muted-foreground">
                 {i18n.t(lang, 'providerMetaCadence', {
-                  t: providerId === 'auto' ? '24h' : providerMeta?.cadence || ''
+                  t: i18n.formatCadence(
+                    providerId === 'auto' ? '24h' : providerMeta?.cadence || '',
+                    lang
+                  )
                 })}
               </span>
               {docsUrl && (
@@ -548,15 +551,18 @@ export function RatesTab({
           )}
         </AnimatePresence>
 
-        {(providerId === 'auto' || providerId === 'open_er_api') && (
-          <p className="text-[11px] text-muted-foreground">
+        {providerId === 'open_er_api' && (
+          <p className="flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground">
+            <span>{i18n.t(lang, 'openErApiAttributionPrefix')}</span>
             <a
+              id="openErApiAttributionLink"
               href="https://www.exchangerate-api.com"
               target="_blank"
               rel="noopener noreferrer"
-              className="font-medium text-brand-ink hover:underline"
+              className="inline-flex items-center gap-1 font-medium text-brand-ink hover:underline"
             >
-              {i18n.t(lang, 'rateAttribution')}
+              ExchangeRate-API
+              <ExternalLink className="size-3" aria-hidden="true" />
             </a>
           </p>
         )}

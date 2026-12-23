@@ -265,6 +265,18 @@ describe('CurrencyExt.storage - Domain Boundary Matching & Per-Site Toggle', () 
       true
     );
     assert.equal(
+      StorageModule.normalizeSettingsRecord({ dollarCurrency: 'NZD' }).dollarCurrency,
+      'NZD'
+    );
+    assert.equal(
+      StorageModule.normalizeSettingsRecord({ dollarCurrency: 'SGD' }).dollarCurrency,
+      'SGD'
+    );
+    assert.equal(
+      StorageModule.normalizeSettingsRecord({ dollarCurrency: 'HKD' }).dollarCurrency,
+      'HKD'
+    );
+    assert.equal(
       StorageModule.normalizeSettingsRecord({ dollarCurrency: 'none' }).assumeDollarIsUSD,
       false
     );

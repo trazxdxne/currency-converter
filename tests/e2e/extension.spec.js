@@ -214,13 +214,15 @@ test.describe('Unpacked MV3 Extension E2E', () => {
 
     await optionsPage.locator('#tab-currencies').click();
     await expect(optionsPage.locator('#minimumAmountUnit')).toHaveText('₽');
-    await optionsPage.getByRole('button', { name: /^(Off|Откл\.)$/ }).click();
-    await expect(optionsPage.locator('#dollarMappingExample')).toContainText(/US\$, C\$, A\$, USD/);
+    await optionsPage.locator('#dollarCurrencySelect').click();
+    await optionsPage.getByRole('option', { name: /^(Off|Откл\.)$/ }).click();
     await expect(shopPage.locator('#usdItem .cur-conv-wrap')).toHaveCount(0);
 
-    await optionsPage.getByRole('button', { name: 'CAD', exact: true }).click();
-    await expect(optionsPage.locator('#dollarMappingExample')).toContainText('CAD');
-    await optionsPage.getByRole('button', { name: 'USD', exact: true }).click();
+    await optionsPage.locator('#dollarCurrencySelect').click();
+    await optionsPage.getByRole('option', { name: 'CAD (C$)' }).click();
+    await expect(optionsPage.locator('#dollarCurrencySelect')).toContainText('CAD (C$)');
+    await optionsPage.locator('#dollarCurrencySelect').click();
+    await optionsPage.getByRole('option', { name: 'USD ($)' }).click();
     await expect(shopPage.locator('#usdItem .cur-conv-rub')).toContainText('9 000 ₽');
 
     // minimumAmount=5000 RUB skips $20 (1 800 RUB) and keeps $100 (9 000 RUB)

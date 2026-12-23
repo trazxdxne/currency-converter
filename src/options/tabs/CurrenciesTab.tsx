@@ -13,10 +13,10 @@ import {
   NumberFieldInput,
   NumberFieldRoot
 } from '@/components/smoothui/number-field';
+import Select from '@/components/smoothui/select';
 import SmoothButton from '@/components/smoothui/smooth-button';
 import { CurrencyCombobox, type CurrencyComboboxOption } from '@/ui/components/CurrencyCombobox';
 import { RemovableTagList } from '@/ui/components/RemovableTagList';
-import { SegmentedControl } from '@/ui/components/SegmentedControl';
 import { SettingsCard } from '@/ui/components/SettingsCard';
 import type { CurrenciesApi, DollarCurrency, ExtensionSettings, I18nApi } from '@/ui/lib/ext';
 
@@ -123,10 +123,21 @@ export function CurrenciesTab({ settings, currencies, i18n, onPatch }: Currencie
     onPatch({ customCurrencies: settings.customCurrencies.filter((item) => item.code !== code) });
   };
 
-  const dollarExample =
-    settings.dollarCurrency === 'none'
-      ? i18n.t(lang, 'bareDollarExampleOff')
-      : i18n.t(lang, 'bareDollarExampleMapped', { code: settings.dollarCurrency });
+  const effectiveDollarValue: DollarCurrency =
+    settings.dollarCurrency === settings.targetCurrency ? 'none' : settings.dollarCurrency;
+
+  const dollarOptions = useMemo(
+    () => [
+      { value: 'USD', label: 'USD ($)', disabled: settings.targetCurrency === 'USD' },
+      { value: 'CAD', label: 'CAD (C$)', disabled: settings.targetCurrency === 'CAD' },
+      { value: 'AUD', label: 'AUD (A$)', disabled: settings.targetCurrency === 'AUD' },
+      { value: 'NZD', label: 'NZD (NZ$)', disabled: settings.targetCurrency === 'NZD' },
+      { value: 'SGD', label: 'SGD (S$)', disabled: settings.targetCurrency === 'SGD' },
+      { value: 'HKD', label: 'HKD (HK$)', disabled: settings.targetCurrency === 'HKD' },
+      { value: 'none', label: i18n.t(lang, 'bareDollarOff') }
+    ],
+    [i18n, lang, settings.targetCurrency]
+  );
 
   const targetSymbol = currencies.getSymbol(settings.targetCurrency);
 
@@ -160,7 +171,7 @@ export function CurrenciesTab({ settings, currencies, i18n, onPatch }: Currencie
 
         <div className="flex flex-wrap items-center gap-1.5 pt-1">
           <span className="font-semibold text-muted-foreground text-xs">
-            {i18n.t(lang, 'presets')}
+            {i18n.t(lang, 'currencyPresetsLabel')}
           </span>
           <SmoothButton
             id="presetPopularBtn"
@@ -231,35 +242,24 @@ export function CurrenciesTab({ settings, currencies, i18n, onPatch }: Currencie
         icon={<SlidersHorizontal className="size-4" aria-hidden="true" />}
         title={i18n.t(lang, 'detectionRulesTitle')}
       >
-        <div className="flex flex-col gap-2">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <div className="flex flex-col gap-0.5">
-              <span className="font-semibold text-foreground text-xs">
-                {i18n.t(lang, 'bareDollarLabel')}
-              </span>
-              <span className="text-[11px] text-muted-foreground">
-                {i18n.t(lang, 'bareDollarHint')}
-              </span>
-            </div>
-            <span
-              id="dollarMappingExample"
-              className="rounded-md bg-muted px-2 py-0.5 font-mono font-medium text-[11px] text-brand-ink"
-            >
-              {dollarExample}
-            </span>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <label htmlFor="dollarCurrencySelect" className="font-semibold text-foreground text-xs">
+              {i18n.t(lang, 'bareDollarLabel')}
+            </label>
+            <p className="text-[11px] text-muted-foreground">{i18n.t(lang, 'bareDollarHint')}</p>
           </div>
-          <SegmentedControl<DollarCurrency>
-            value={settings.dollarCurrency}
-            fullWidth
-            aria-label={i18n.t(lang, 'bareDollarLabel')}
-            onValueChange={handleDollarChange}
-            options={[
-              { value: 'USD', label: 'USD', disabled: settings.targetCurrency === 'USD' },
-              { value: 'CAD', label: 'CAD', disabled: settings.targetCurrency === 'CAD' },
-              { value: 'AUD', label: 'AUD', disabled: settings.targetCurrency === 'AUD' },
-              { value: 'none', label: i18n.t(lang, 'bareDollarOff') }
-            ]}
-          />
+          <div className="w-[168px] shrink-0">
+            <Select
+              id="dollarCurrencySelect"
+              value={effectiveDollarValue}
+              options={dollarOptions}
+              onValueChange={(next) => handleDollarChange(next as DollarCurrency)}
+              size="sm"
+              aria-label={i18n.t(lang, 'bareDollarLabel')}
+              className="h-9 w-full justify-between"
+            />
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-border border-t pt-4">

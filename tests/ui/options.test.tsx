@@ -150,12 +150,29 @@ describe('OptionsApp (5-Tab SmoothUI UX)', () => {
     // Live preview has no ALL-CAPS LIVE badge
     expect(ctx.container.textContent).not.toMatch(/LIVE SYNC/);
 
+    // NotchedOption append example uses €99.99 when targetCurrency is USD
+    ctx.unmount();
+    const usdCtx = renderOptions({
+      sync: { language: 'en', theme: 'light', targetCurrency: 'USD' }
+    });
+    await waitFor(() => {
+      expect(usdCtx.container.querySelector('#modeAppend')).toBeInTheDocument();
+    });
+    expect(usdCtx.container.textContent).toContain('€99.99 (');
+    usdCtx.unmount();
+
     // Reset preserves language='en' and theme='dark' while restoring targetCurrency='RUB'
-    await user.click(ctx.container.querySelector('#resetSettingsBtn') as HTMLButtonElement);
+    const resetCtx = renderOptions({
+      sync: { language: 'en', theme: 'dark', targetCurrency: 'EUR' }
+    });
+    await waitFor(() => {
+      expect(resetCtx.container.querySelector('#resetSettingsBtn')).toBeInTheDocument();
+    });
+    await user.click(resetCtx.container.querySelector('#resetSettingsBtn') as HTMLButtonElement);
     const confirmBtn = await screen.findByRole('button', { name: 'Reset' });
     await user.click(confirmBtn);
     await waitFor(async () => {
-      const saved = await ctx.storage.getSettings();
+      const saved = await resetCtx.storage.getSettings();
       expect(saved.targetCurrency).toBe('RUB');
       expect(saved.language).toBe('en');
       expect(saved.theme).toBe('dark');
@@ -176,8 +193,9 @@ describe('OptionsApp (5-Tab SmoothUI UX)', () => {
     // Target unit symbol shown next to minimumAmount
     expect(ctx.container.querySelector('#minimumAmountUnit')?.textContent).toBe('₽');
 
-    // Picking CAD auto-enables CAD chip in Detected currencies
-    await user.click(screen.getByRole('button', { name: 'CAD' }));
+    // Picking CAD (C$) from Select menu auto-enables CAD chip in Detected currencies
+    await user.click(ctx.container.querySelector('#dollarCurrencySelect') as HTMLButtonElement);
+    await user.click(await screen.findByRole('option', { name: 'CAD (C$)' }));
     await waitFor(async () => {
       const saved = await ctx.storage.getSettings();
       expect(saved.dollarCurrency).toBe('CAD');
@@ -307,6 +325,7 @@ describe('OptionsApp (5-Tab SmoothUI UX)', () => {
     });
     expect(ctx.container.querySelector('#testProviderBtn')).not.toBeInTheDocument();
     expect(ctx.container.querySelector('#customTestSaveBtn')).toBeInTheDocument();
+    expect(ctx.container.querySelector('#openErApiAttributionLink')).not.toBeInTheDocument();
 
     await user.click(
       ctx.container.querySelector('[data-template-id="currencylayer"]') as HTMLButtonElement
@@ -322,6 +341,19 @@ describe('OptionsApp (5-Tab SmoothUI UX)', () => {
     });
     expect(ctx.state.local.providerSecrets).toMatchObject({ custom: 'cl-secret' });
     expect(ctx.state.sync.appId).toBeUndefined();
+
+    // Auto mode hides ExchangeRate-API attribution; open_er_api shows it
+    await user.click(ctx.container.querySelector('#rateProvider') as HTMLButtonElement);
+    await user.click(await screen.findByRole('option', { name: /Auto chain/i }));
+    await waitFor(() => {
+      expect(ctx.container.querySelector('#openErApiAttributionLink')).not.toBeInTheDocument();
+    });
+
+    await user.click(ctx.container.querySelector('#rateProvider') as HTMLButtonElement);
+    await user.click(await screen.findByRole('option', { name: /ExchangeRate-API \(Open\)/i }));
+    await waitFor(() => {
+      expect(ctx.container.querySelector('#openErApiAttributionLink')).toBeInTheDocument();
+    });
   });
 
   it('shows same_currency state in Live preview and reports save error when storage throws', async () => {

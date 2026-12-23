@@ -50,6 +50,7 @@
         sourceCache: 'Кэш',
         sourceDefault: 'Базовые курсы',
         rateAttribution: 'Курсы: ExchangeRate-API',
+        openErApiAttributionPrefix: 'Источник данных: ',
         syncErrorHttp401: 'Неверный ключ API (401/403)',
         syncErrorHttp429: 'Превышен лимит запросов (429)',
         syncErrorHttp: 'Ошибка сервера (HTTP)',
@@ -85,6 +86,7 @@
         copied: 'Скопировано',
         copyFailed: 'Ошибка',
         presets: 'Суммы',
+        currencyPresetsLabel: 'Наборы',
         convertedTotal: 'Результат',
         autosaved: 'Сохранено',
         saving: 'Сохранение...',
@@ -122,7 +124,7 @@
         assumeDollarLabel: 'Считать знак «$» долларом США (USD)',
         detectionRulesTitle: 'Правила распознавания',
         bareDollarLabel: 'Знак «$» без префикса',
-        bareDollarHint: 'Какую валюту считать, если рядом нет US$, C$ или A$',
+        bareDollarHint: 'Валюта для одиночного знака «$» без префикса',
         bareDollarOff: 'Откл.',
         bareDollarExampleOff: 'Только US$, C$, A$, USD',
         bareDollarExampleMapped: '$100 → {code}',
@@ -338,6 +340,7 @@
         sourceCache: 'Cache',
         sourceDefault: 'Built-in fallback',
         rateAttribution: 'Rates by ExchangeRate-API',
+        openErApiAttributionPrefix: 'Data attribution: ',
         syncErrorHttp401: 'Invalid API key (401/403)',
         syncErrorHttp429: 'Rate limit exceeded (429)',
         syncErrorHttp: 'Server error (HTTP)',
@@ -373,6 +376,7 @@
         copied: 'Copied',
         copyFailed: 'Failed',
         presets: 'Amounts',
+        currencyPresetsLabel: 'Sets',
         convertedTotal: 'Converted',
         autosaved: 'Saved',
         saving: 'Saving...',
@@ -410,7 +414,7 @@
         assumeDollarLabel: 'Treat bare "$" as US Dollar (USD)',
         detectionRulesTitle: 'Detection rules',
         bareDollarLabel: 'Bare "$" symbol',
-        bareDollarHint: 'Currency assumed when no US$, C$, or A$ prefix is shown',
+        bareDollarHint: 'Currency assumed for a standalone "$" without a prefix',
         bareDollarOff: 'Off',
         bareDollarExampleOff: 'Only US$, C$, A$, USD',
         bareDollarExampleMapped: '$100 → {code}',
@@ -800,6 +804,17 @@
     }
 
     /**
+     * Localizes provider update cadence strings such as "24h" or "24h / 5m".
+     * @param {string} cadence
+     * @param {string} [lang='ru']
+     */
+    function formatCadence(cadence, lang = 'ru') {
+      if (!cadence || typeof cadence !== 'string') return '';
+      if (normalizeLang(lang) !== 'ru') return cadence;
+      return cadence.replace(/(\d+)h/g, '$1 ч').replace(/(\d+)m/g, '$1 мин');
+    }
+
+    /**
      * @param {string} [theme='system']
      * @param {any} [rootDoc]
      */
@@ -859,7 +874,8 @@
       populateTargetCurrencySelect,
       formatRelativeTime,
       formatRateSource,
-      formatSyncError
+      formatSyncError,
+      formatCadence
     });
   }
 );

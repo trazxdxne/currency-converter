@@ -217,6 +217,15 @@ describe('CurrencyExt.converter - Boundaries, Case-Folding, AMD & Filters', () =
     assert.equal(audEngine.scanText('$50')[0]?.from, 'AUD');
     assert.equal(audEngine.resolveHeader('Price ($)'), 'AUD');
 
+    for (const code of ['NZD', 'SGD', 'HKD']) {
+      const dollarEngine = Converter.compile({
+        settings: { targetCurrency: 'RUB', dollarCurrency: code, enabledCurrencies: [code] },
+        rates: MOCK_RATES
+      });
+      assert.equal(dollarEngine.scanText('$50')[0]?.from, code);
+      assert.equal(dollarEngine.resolveHeader('Price ($)'), code);
+    }
+
     const noneEngine = Converter.compile({
       settings: {
         targetCurrency: 'RUB',
