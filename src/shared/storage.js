@@ -665,7 +665,7 @@
        */
       function onContentRelevantChange(listener) {
         const port = resolvePort();
-        if (!port || !port.onChanged) {
+        if (!port?.onChanged) {
           return () => {};
         }
 

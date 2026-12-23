@@ -1,7 +1,13 @@
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
-const { parseHTML } = require('linkedom');
+const { JSDOM } = require('jsdom');
 const I18n = require('../src/shared/i18n.js');
+
+/** @param {string} html @returns {{ window: any, document: any }} */
+function parseHTML(html) {
+  const { window } = new JSDOM(html);
+  return { window, document: window.document };
+}
 
 describe('CurrencyExt.i18n - Dictionary Parity & Neutral Copy', () => {
   it('maintains 100% RU/EN key parity with non-empty string values', () => {

@@ -1,3 +1,5 @@
+import { AlertCircle, Check, LoaderCircle } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Badge from '@/components/smoothui/badge';
 import MotionSwitch from '@/components/smoothui/motion-switch';
 import { TabsIndicator, TabsList, TabsPanel, TabsRoot, TabsTab } from '@/components/smoothui/tabs';
@@ -5,17 +7,15 @@ import { BrandMark } from '@/ui/components/BrandMark';
 import type { CurrencyComboboxOption } from '@/ui/components/CurrencyCombobox';
 import {
   type ExtensionSettings,
+  getChromePermissions,
+  getChromeRuntime,
+  getCurrencyExt,
   type PermissionsPort,
   type RatesRecord,
   type RuntimePort,
   type StorageApi,
-  getChromePermissions,
-  getChromeRuntime,
-  getCurrencyExt,
   sendRuntimePromise
 } from '@/ui/lib/ext';
-import { AlertCircle, Check, LoaderCircle } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LiveSandbox } from './components/LiveSandbox';
 import { CurrenciesTab } from './tabs/CurrenciesTab';
 import { FormattingTab } from './tabs/FormattingTab';
@@ -340,7 +340,7 @@ export function OptionsApp({
           customApiConfig: customCfg,
           secret
         });
-        if (!response || !response.ok) {
+        if (!response?.ok) {
           const code = typeof response?.error === 'string' ? response.error : 'network';
           const status = typeof response?.status === 'number' ? response.status : undefined;
           setTestStatus({

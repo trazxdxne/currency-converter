@@ -1,6 +1,6 @@
+import type { ReactNode } from 'react';
 import { ToggleGroupItem, ToggleGroupRoot } from '@/components/smoothui/toggle-group';
 import { cn } from '@/lib/utils';
-import type { ReactNode } from 'react';
 
 export interface SegmentedOption<T extends string> {
   value: T;

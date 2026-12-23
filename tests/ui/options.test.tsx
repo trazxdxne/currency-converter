@@ -1,15 +1,15 @@
-import { TooltipProvider } from '@/components/smoothui/tooltip';
-import { OptionsApp } from '@/options/OptionsApp';
-import {
-  type PermissionsPort,
-  type RuntimePort,
-  type StorageApi,
-  getCurrencyExt
-} from '@/ui/lib/ext';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MotionConfig } from 'motion/react';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { TooltipProvider } from '@/components/smoothui/tooltip';
+import { OptionsApp } from '@/options/OptionsApp';
+import {
+  getCurrencyExt,
+  type PermissionsPort,
+  type RuntimePort,
+  type StorageApi
+} from '@/ui/lib/ext';
 
 beforeEach(() => {
   window.location.hash = '';

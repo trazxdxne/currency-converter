@@ -53,10 +53,28 @@ export default defineConfig({
     outDir: 'dist',
     emptyOutDir: true,
     sourcemap: false,
-    rollupOptions: {
+    rolldownOptions: {
       input: {
         popup: path.resolve(__dirname, 'src/popup/popup.html'),
         options: path.resolve(__dirname, 'src/options/options.html')
+      },
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: 'react-vendor',
+              test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/
+            },
+            {
+              name: 'motion-vendor',
+              test: /node_modules[\\/](motion|framer-motion)[\\/]/
+            },
+            {
+              name: 'ui-primitives',
+              test: /node_modules[\\/](@base-ui|radix-ui|@radix-ui|cmdk|lucide-react|@floating-ui)[\\/]/
+            }
+          ]
+        }
       }
     }
   }

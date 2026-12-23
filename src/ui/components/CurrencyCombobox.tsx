@@ -1,10 +1,10 @@
-import SmoothButton from '@/components/smoothui/smooth-button';
-import { cn } from '@/lib/utils';
-import { getCurrencyExt } from '@/ui/lib/ext';
 import { Command as CommandPrimitive } from 'cmdk';
 import { Check, ChevronsUpDown, Plus, Search } from 'lucide-react';
 import { Popover as PopoverPrimitive } from 'radix-ui';
 import { useMemo, useState } from 'react';
+import SmoothButton from '@/components/smoothui/smooth-button';
+import { cn } from '@/lib/utils';
+import { getCurrencyExt } from '@/ui/lib/ext';
 
 export interface CurrencyComboboxOption {
   code: string;
@@ -107,7 +107,6 @@ export function CurrencyCombobox({
           type="button"
           variant="outline"
           size={compact ? 'xs' : 'sm'}
-          // biome-ignore lint/a11y/useSemanticElements: searchable WAI-ARIA combobox trigger button
           role="combobox"
           aria-expanded={open}
           aria-label={ariaLabel}

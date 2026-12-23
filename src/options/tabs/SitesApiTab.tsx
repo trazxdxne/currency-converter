@@ -1,3 +1,16 @@
+import {
+  Ban,
+  Download,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  Gauge,
+  RotateCcw,
+  Upload,
+  Wallet
+} from 'lucide-react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { type ChangeEvent, useMemo, useRef, useState } from 'react';
 import Alert from '@/components/smoothui/alert';
 import Badge from '@/components/smoothui/badge';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel } from '@/components/smoothui/dialog';
@@ -18,19 +31,6 @@ import type {
   ResponseFormat,
   StorageApi
 } from '@/ui/lib/ext';
-import {
-  Ban,
-  Download,
-  ExternalLink,
-  Eye,
-  EyeOff,
-  Gauge,
-  RotateCcw,
-  Upload,
-  Wallet
-} from 'lucide-react';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { type ChangeEvent, useMemo, useRef, useState } from 'react';
 
 export interface SitesApiTabProps {
   settings: ExtensionSettings;
