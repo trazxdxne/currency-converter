@@ -114,17 +114,23 @@ describe('CurrencyExt.i18n - Safe DOM Binding, Selects & Theme Sync', () => {
 
     I18n.applyTheme('system', document);
     assert.equal(document.body.classList.contains('dark-theme'), true);
+    assert.equal(document.documentElement.classList.contains('dark'), true);
+    assert.equal(document.documentElement.style.colorScheme, 'dark');
 
     darkMatches = false;
     changeHandler();
     assert.equal(document.body.classList.contains('dark-theme'), false);
+    assert.equal(document.documentElement.classList.contains('dark'), false);
+    assert.equal(document.documentElement.style.colorScheme, 'light');
 
     I18n.applyTheme('light', document);
     assert.equal(document.body.classList.contains('light-theme'), true);
+    assert.equal(document.documentElement.classList.contains('dark'), false);
     assert.equal(changeHandler, null);
 
     I18n.applyTheme('dark', document);
     assert.equal(document.body.classList.contains('dark-theme'), true);
+    assert.equal(document.documentElement.classList.contains('dark'), true);
     assert.equal(document.body.classList.contains('light-theme'), false);
 
     const btnInput = document.createElement('input');

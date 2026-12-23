@@ -86,8 +86,9 @@
         saveFailed: 'Ошибка сохранения',
         tabsAriaLabel: 'Разделы настроек',
         tabGeneral: 'Основные',
+        tabCurrencies: 'Валюты',
         tabFormatting: 'Форматирование',
-        tabSites: 'Расширенные и API',
+        tabSites: 'Сайты и API',
         appearance: 'Внешний вид и регион',
         themeLabel: 'Тема оформления:',
         themeLight: 'Светлая',
@@ -109,30 +110,65 @@
         appendDesc: 'Оригинал всегда виден ($99 (8 910 ₽))',
         replaceOriginal: 'Заменять оригинальную цену',
         replaceDesc: 'Чистый вид, оригинал при наведении',
+        modeAppendShort: 'Рядом',
+        modeReplaceShort: 'Замена',
         assumeDollarLabel: 'Считать символ «$» долларом США (USD)',
+        detectionRulesTitle: 'Правила распознавания',
+        bareDollarLabel: 'Символ «$» без префикса',
+        bareDollarHint: 'Какую валюту считать при встрече одиночного знака $',
+        bareDollarOff: 'Откл.',
+        bareDollarExampleOff: 'Только явные: US$, C$, A$, USD',
+        bareDollarExampleMapped: '$100 → {code}',
+        searchCurrencyPlaceholder: 'Поиск валюты или ISO-код...',
+        addCustomIsoCode: 'Добавить код «{code}»',
+        noCurrencyMatches: 'Валюты не найдены',
+        customSymbolsToggle: 'Свои символы и псевдонимы',
+        performanceCardTitle: 'Производительность сканера',
+        resetDialogTitle: 'Сбросить все настройки?',
+        resetDialogDesc:
+          'Параметры оформления, валют и фильтров вернутся к значениям по умолчанию. Локальные API-ключи останутся без изменений.',
+        sandboxQuickSamples: 'Примеры:',
+        quickCalcFromLabel: 'Исходная валюта',
         roundingLogic: 'Логика округления и точности',
         roundingLabel: 'Формат округления:',
         smart: 'Умное (тыс. / млн / млрд / трлн)',
         nearest: 'До целого (без дробной части)',
         twoDec: 'Два знака (0,00)',
         noneExact: 'Точное (без округления)',
+        roundingShortSmart: 'Умное',
+        roundingShortNearest: 'Целое',
+        roundingShortTwoDec: '0,00',
+        roundingShortExact: 'Точное',
         roundingDirLabel: 'Направление округления:',
         roundMath: 'Математическое (Math.round)',
         roundUp: 'В большую сторону (Math.ceil)',
         roundDown: 'В меньшую сторону (Math.floor)',
+        roundShortMath: 'Обычное',
+        roundShortUp: 'Вверх',
+        roundShortDown: 'Вниз',
         smartThresholdLabel: 'Порог Smart-сокращения:',
         threshold1k: 'От 1 000 (1 500 → 1,5 тыс.)',
         threshold10k: 'От 10 000 (15 000 → 15 тыс.)',
         threshold100k: 'От 100 000 (25 000, но 150 тыс.)',
         threshold1m: 'От 1 000 000 (1,5 млн)',
+        thresholdShort1k: '1k',
+        thresholdShort10k: '10k',
+        thresholdShort100k: '100k',
+        thresholdShort1m: '1M',
         smartStyleLabel: 'Стиль Smart-сокращений:',
         styleClassic: 'Классический (тыс. / млн / млрд / трлн)',
         styleSlang: 'Сленговый / краткий (к / кк / ккк / кккк)',
+        styleShortClassic: 'тыс. / млн',
+        styleShortSlang: 'к / кк',
         thousandSeparatorLabel: 'Разделитель тысяч:',
         sepSpace: 'Пробел (1 000 000)',
         sepDot: 'Точка (1.000.000)',
         sepComma: 'Запятая (1,000,000)',
         sepNone: 'Без разделителя (1000000)',
+        sepShortSpace: 'Пробел',
+        sepShortDot: 'Точка (.)',
+        sepShortComma: 'Запятая (,)',
+        sepShortNone: 'Нет',
         decimalSeparatorLabel: 'Десятичный разделитель:',
         decComma: 'Запятая (0,99 / 1,5 млн)',
         decDot: 'Точка (0.99 / 1.5 млн)',
@@ -146,6 +182,11 @@
         throttle300: '300 мс — Умеренно',
         throttle500: '500 мс — Экономно',
         throttle1000: '1000 мс — Минимум нагрузки',
+        throttleShort50: '50 мс',
+        throttleShort150: '150 мс',
+        throttleShort300: '300 мс',
+        throttleShort500: '500 мс',
+        throttleShort1000: '1 с',
         ignoredDomainsTitle: 'Игнорируемые домены (не конвертировать на них)',
         ignoredDomainsSub: 'Домены и поддомены, где расширение автоматически отключается',
         domainPlaceholder: 'напр. ebay.com или bank.ru',
@@ -232,6 +273,10 @@
         every1h: 'Каждый 1 час (по умолчанию)',
         every6h: 'Каждые 6 часов',
         every24h: 'Раз в сутки',
+        interval15m: '15 мин',
+        interval1h: '1 ч',
+        interval6h: '6 ч',
+        interval24h: '24 ч',
         openApiSettings: 'Открыть настройки API',
         liveSandbox: 'Интерактивная песочница',
         liveSandboxDesc:
@@ -318,8 +363,9 @@
         saveFailed: 'Failed to save',
         tabsAriaLabel: 'Settings sections',
         tabGeneral: 'General',
+        tabCurrencies: 'Currencies',
         tabFormatting: 'Formatting',
-        tabSites: 'Advanced & APIs',
+        tabSites: 'Sites & APIs',
         appearance: 'Appearance & Regional',
         themeLabel: 'Theme:',
         themeLight: 'Light',
@@ -341,30 +387,65 @@
         appendDesc: 'Keeps original visible ($99 (8,910 ₽))',
         replaceOriginal: 'Replace Original',
         replaceDesc: 'Cleanest look, original on hover',
+        modeAppendShort: 'Append',
+        modeReplaceShort: 'Replace',
         assumeDollarLabel: 'Treat generic "$" symbol as US Dollar (USD)',
+        detectionRulesTitle: 'Detection Rules',
+        bareDollarLabel: 'Bare "$" symbol',
+        bareDollarHint: 'Currency assumed when a bare $ appears without US$/C$/A$',
+        bareDollarOff: 'Off',
+        bareDollarExampleOff: 'Explicit only: US$, C$, A$, USD',
+        bareDollarExampleMapped: '$100 → {code}',
+        searchCurrencyPlaceholder: 'Search currency or ISO code...',
+        addCustomIsoCode: 'Add code "{code}"',
+        noCurrencyMatches: 'No currencies found',
+        customSymbolsToggle: 'Custom symbols & aliases',
+        performanceCardTitle: 'Scanner Performance',
+        resetDialogTitle: 'Reset all settings?',
+        resetDialogDesc:
+          'Appearance, currency, and filter preferences will return to defaults. Local API keys remain untouched.',
+        sandboxQuickSamples: 'Samples:',
+        quickCalcFromLabel: 'Source currency',
         roundingLogic: 'Rounding & Precision Logic',
         roundingLabel: 'Rounding format:',
         smart: 'Smart (k / M / B / T)',
         nearest: 'Nearest integer (no decimals)',
         twoDec: 'Two decimals (0.00)',
         noneExact: 'Exact (no rounding)',
+        roundingShortSmart: 'Smart',
+        roundingShortNearest: 'Whole',
+        roundingShortTwoDec: '0.00',
+        roundingShortExact: 'Exact',
         roundingDirLabel: 'Rounding Direction:',
         roundMath: 'Mathematical (Math.round)',
         roundUp: 'Round Up (Math.ceil)',
         roundDown: 'Round Down (Math.floor)',
+        roundShortMath: 'Nearest',
+        roundShortUp: 'Up',
+        roundShortDown: 'Down',
         smartThresholdLabel: 'Smart threshold:',
         threshold1k: 'From 1,000 (1,500 → 1.5 k)',
         threshold10k: 'From 10,000 (15,000 → 15 k)',
         threshold100k: 'From 100,000 (25,000, but 150 k)',
         threshold1m: 'From 1,000,000 (1.5 M)',
+        thresholdShort1k: '1k',
+        thresholdShort10k: '10k',
+        thresholdShort100k: '100k',
+        thresholdShort1m: '1M',
         smartStyleLabel: 'Smart style:',
         styleClassic: 'Classic (k / M / B / T)',
         styleSlang: 'Slang / compact (k / kk / kkk / kkkk)',
+        styleShortClassic: 'k / M',
+        styleShortSlang: 'k / kk',
         thousandSeparatorLabel: 'Thousands separator:',
         sepSpace: 'Space (1 000 000)',
         sepDot: 'Dot (1.000.000)',
         sepComma: 'Comma (1,000,000)',
         sepNone: 'None (1000000)',
+        sepShortSpace: 'Space',
+        sepShortDot: 'Dot (.)',
+        sepShortComma: 'Comma (,)',
+        sepShortNone: 'None',
         decimalSeparatorLabel: 'Decimal separator:',
         decComma: 'Comma (0,99 / 1,5 M)',
         decDot: 'Dot (0.99 / 1.5 M)',
@@ -378,6 +459,11 @@
         throttle300: '300 ms — Moderate',
         throttle500: '500 ms — Conservative',
         throttle1000: '1000 ms — Low CPU',
+        throttleShort50: '50 ms',
+        throttleShort150: '150 ms',
+        throttleShort300: '300 ms',
+        throttleShort500: '500 ms',
+        throttleShort1000: '1s',
         ignoredDomainsTitle: 'Ignored Domains (Never Convert On These)',
         ignoredDomainsSub: 'Domains and subdomains where the extension automatically pauses',
         domainPlaceholder: 'e.g. ebay.com or internal-bank.ru',
@@ -463,6 +549,10 @@
         every1h: 'Every 1 hour (Default)',
         every6h: 'Every 6 hours',
         every24h: 'Once per day',
+        interval15m: '15m',
+        interval1h: '1h',
+        interval6h: '6h',
+        interval24h: '24h',
         openApiSettings: 'Open API settings',
         liveSandbox: 'Interactive Live Sandbox',
         liveSandboxDesc:
@@ -696,20 +786,30 @@
     ) {
       if (!rootDoc || !rootDoc.body) return;
       const body = rootDoc.body;
+      const docEl = rootDoc.documentElement;
       const prevCleanup = themeCleanups.get(rootDoc);
       if (prevCleanup) {
         prevCleanup();
         themeCleanups.delete(rootDoc);
       }
 
+      /** @param {boolean} isDark */
+      const syncClasses = (isDark) => {
+        body.classList.toggle('dark-theme', isDark);
+        if (docEl) {
+          docEl.classList.toggle('dark', isDark);
+          if (docEl.style) docEl.style.colorScheme = isDark ? 'dark' : 'light';
+        }
+      };
+
       if (theme === 'dark') {
-        body.classList.add('dark-theme');
         body.classList.remove('light-theme');
+        syncClasses(true);
         return;
       }
       if (theme === 'light') {
-        body.classList.remove('dark-theme');
         body.classList.add('light-theme');
+        syncClasses(false);
         return;
       }
 
@@ -719,7 +819,7 @@
         view && typeof view.matchMedia === 'function'
           ? view.matchMedia('(prefers-color-scheme: dark)')
           : null;
-      const sync = () => body.classList.toggle('dark-theme', Boolean(media?.matches));
+      const sync = () => syncClasses(Boolean(media?.matches));
       sync();
       if (media && typeof media.addEventListener === 'function') {
         media.addEventListener('change', sync);

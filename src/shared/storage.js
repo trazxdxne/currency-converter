@@ -38,6 +38,8 @@
      */
 
     /**
+     * @typedef {'USD' | 'CAD' | 'AUD' | 'none'} DollarCurrency
+     *
      * @typedef {Object} ExtensionSettings
      * @property {number} schemaVersion
      * @property {boolean} enabled
@@ -52,6 +54,7 @@
      * @property {number} minimumAmount
      * @property {number} throttleMs
      * @property {number} refreshInterval
+     * @property {DollarCurrency} dollarCurrency
      * @property {boolean} assumeDollarIsUSD
      * @property {string[]} ignoredSites
      * @property {'system' | 'light' | 'dark'} theme
@@ -91,6 +94,7 @@
       minimumAmount: 0,
       throttleMs: 150,
       refreshInterval: 60,
+      dollarCurrency: 'USD',
       assumeDollarIsUSD: true,
       ignoredSites: [],
       theme: 'system',
@@ -290,6 +294,16 @@
       const minRaw = Number(raw.minimumAmount);
       const throttleRaw = Number(raw.throttleMs);
       const refreshRaw = Number.parseInt(String(raw.refreshInterval ?? ''), 10);
+      /** @type {DollarCurrency} */
+      const dollarCurrency =
+        raw.dollarCurrency === 'USD' ||
+        raw.dollarCurrency === 'CAD' ||
+        raw.dollarCurrency === 'AUD' ||
+        raw.dollarCurrency === 'none'
+          ? raw.dollarCurrency
+          : raw.assumeDollarIsUSD === false
+            ? 'none'
+            : 'USD';
 
       return {
         schemaVersion: SCHEMA_VERSION,
@@ -307,7 +321,8 @@
           Number.isFinite(refreshRaw) && refreshRaw >= 5
             ? refreshRaw
             : DEFAULT_SETTINGS.refreshInterval,
-        assumeDollarIsUSD: raw.assumeDollarIsUSD !== false,
+        dollarCurrency,
+        assumeDollarIsUSD: dollarCurrency !== 'none',
         theme: ['system', 'light', 'dark'].includes(raw.theme) ? raw.theme : 'system',
         language: raw.language === 'en' ? 'en' : 'ru',
         rateProvider: Providers.isValidProviderId(raw.rateProvider) ? raw.rateProvider : 'auto',
