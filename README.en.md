@@ -9,17 +9,17 @@
   <a href="README.md"><kbd>Русский</kbd></a>&nbsp;•&nbsp;<kbd><b>English</b></kbd>
 </p>
 
-Chromium Manifest V3 extension that detects foreign currency prices on web pages and converts them into your chosen currency, defaulting to `RUB`. The Popup and Options UIs are built with React 19, Tailwind CSS v4, Motion, and [SmoothUI](https://smoothui.dev/) components, while the service worker and content scripts stay in lightweight vanilla JS.
+Chromium Manifest V3 extension that detects foreign currency prices on web pages and converts them into your chosen currency, defaulting to `RUB`.
 
-> Minimal permissions `storage`, `alarms`, and `activeTab` without `"tabs"` or `"<all_urls>"`. WOFF2 fonts are bundled locally, and all API keys stay in `chrome.storage.local` without syncing.
+> Requires only `storage`, `alarms`, and `activeTab`, with no `tabs` permission. Default network access is limited to four open rate providers, fonts are bundled locally, and API keys stay in `chrome.storage.local` without syncing.
 
 ## Features
 
-- **Keyless defaults**: Uses an automatic fallback chain `fawazahmed0` via jsDelivr CDN and Cloudflare Pages → `open.er-api.com` → `Frankfurter v2` covering 200+ currencies including `RUB`, with local caching and scheduled refresh.
-- **Accurate parsing**: Handles multipliers like `$1.5k`, `2 млн €`, `2.5B USD`, `500 тыс. zł`, and `5кк`, adjacent DOM nodes, table headers with currency codes, case-insensitive symbols like `12 br` and `50 kč`, and zero-decimal dashes like `500,- €` while skipping bare `1 200,-`. Filters `AMD` hardware names such as `Ryzen`, `Radeon`, and `EPYC`, and lets you map bare `$` to `USD`, `CAD`, `AUD`, or `Off`.
-- **Two modes & per-site pause**: Appends converted amounts beside prices or replaces originals with a hover tooltip. The Popup site card pauses conversion per domain in one click.
-- **Paid & custom APIs**: Includes presets `CBR Daily`, `FloatRates`, `OpenExchangeRates`, `ExchangeRate-API v6`, `CurrencyFreaks`, `CurrencyAPI.com`, `FXRatesAPI`, and `FreeCurrencyAPI.com`, plus an eval-free HTTPS JSON builder with connection testing.
-- **Popup, themes & backup**: Quick calculator with multipliers, unit-rate hint, and sync error banner; 16 target currencies; live preview sandbox; JSON export and import without API keys; light, dark, and system themes; and RU/EN UI.
+- **Keyless defaults**: Automatic fallback chain across `open.er-api.com`, `Frankfurter v2`, and two `fawazahmed0` mirrors covering 200+ currencies including `RUB`, with local caching and scheduled refresh.
+- **Accurate price detection**: Reads table columns with currency headers, prices split across multiple HTML elements, and shorthand amounts like `$1.5k`, `2.5M USD`, and `500k EUR`. When `AMD` is enabled, distinguishes the Armenian dram from hardware names `AMD Ryzen` and `Radeon`. Standalone `$` can be mapped to `USD`, `CAD`, `AUD`, `NZD`, `SGD`, `HKD`, or turned off.
+- **Two display modes and site pause**: Shows converted amounts beside prices or replaces originals. Both modes show a hover tooltip on the converted value with the original amount and exchange rate. Pause conversion for the current domain in one click from the popup.
+- **Third-party and custom APIs**: Built-in support for CBR Daily, FloatRates, and six API-key services, plus a custom HTTPS JSON API builder with connection testing.
+- **Calculator, settings, and backup**: Quick calculator in the popup, 16 target currencies, and live format preview in settings. Includes settings JSON export and import without API keys, light, dark, and system themes, and RU/EN UI.
 
 ## Install
 
@@ -36,15 +36,15 @@ Works in any Chromium browser: Chrome, Edge, Brave, Vivaldi, Opera, Arc, or Yand
 git clone https://github.com/trazxdxne/currency-converter.git
 cd currency-converter
 npm install
-npm run build   # builds the unpacked MV3 extension into dist/
+npm run build   # builds the extension into dist/
 ```
 Then load the `dist/` directory as an unpacked extension.
 
 ## Rate Providers
 
-Catalog and unified extractor live in [src/shared/providers.js](src/shared/providers.js). Selecting a keyed or custom provider keeps the `auto` chain as a fallback.
+The provider catalog and parser live in [src/shared/providers.js](src/shared/providers.js). If the selected provider fails, the extension falls back to the `auto` chain or cached rates.
 
-| ID | Provider | Tier | Auth | Host Permission |
+| ID | Provider | Tier | Auth | Host Access |
 | :--- | :--- | :--- | :--- | :--- |
 | `fawazahmed0` | fawazahmed0 jsDelivr | open | none | built-in |
 | `fawazahmed0_pages` | fawazahmed0 Pages | open | none | built-in |
@@ -58,23 +58,23 @@ Catalog and unified extractor live in [src/shared/providers.js](src/shared/provi
 | `currencyapi` | CurrencyAPI.com | API key | header `apikey` | on demand |
 | `fxratesapi` | FXRatesAPI | API key | query `api_key` | on demand |
 | `freecurrencyapi` | FreeCurrencyAPI.com | API key | header `apikey` | on demand |
-| `custom` | Custom HTTPS JSON API | custom | none / query / Bearer / header | on demand |
+| `custom` | Custom HTTPS JSON API | custom | none, query, Bearer, or header | on demand |
 
-Optional and custom origins are requested per host via `optional_host_permissions: ["https://*/*"]` on user click and revoked when switching away. Details: [docs/research-v3-apis.md](docs/research-v3-apis.md) and [docs/ROADMAP-v3.md](docs/ROADMAP-v3.md).
+Access to optional and custom APIs is requested per origin via `optional_host_permissions` when you click "Test & refresh" or "Save & test". Switching away from a custom API revokes its permission automatically.
 
-## Development & Checks
+## Development and Checks
 
-Modules sit under `globalThis.CurrencyExt`: `src/shared/` with `currencies`, `providers`, `converter`, `storage`, and `i18n`; `src/background/` with `rate_service` and `service_worker`; `src/content/` with `dom_scanner` and `content`; plus `src/popup/` and `src/options/`.
+The popup in `src/popup/` and options page in `src/options/` use React 19, Tailwind CSS v4, Motion, and [SmoothUI](https://smoothui.dev/). The background worker in `src/background/`, content script in `src/content/`, and shared modules in `src/shared/` stay in vanilla JS under `globalThis.CurrencyExt`.
 
 ```bash
 npm install
-npm run build          # builds Popup and Options with Vite, React, and SmoothUI into dist/
+npm run build          # build UI and package extension into dist/
 npm test               # core unit and DOM tests with node:test and jsdom
-npm run test:coverage  # thresholds: 85% lines/functions, 80% branches
-npm run test:ui        # SmoothUI component tests with Vitest and RTL
-npm run typecheck      # typecheck via tsc --noEmit for tsconfig.json and tsconfig.ui.json
-npm run lint           # biome check src tests manifest.json package.json
-npm run lint:fix       # Biome auto-format
-npm run test:e2e       # Playwright MV3 E2E in Chromium against dist/
-npm run verify         # full verification pipeline
+npm run test:coverage  # coverage thresholds: 85% lines and functions, 80% branches
+npm run test:ui        # UI component tests with Vitest and RTL
+npm run typecheck      # TypeScript type checking
+npm run lint           # lint and format check with Biome
+npm run lint:fix       # auto-fix with Biome
+npm run test:e2e       # Chromium MV3 E2E tests with Playwright
+npm run verify         # run full verification pipeline
 ```
