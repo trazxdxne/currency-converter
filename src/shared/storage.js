@@ -47,6 +47,8 @@
      * @property {'append' | 'replace'} displayMode
      * @property {'smart' | '0' | '2' | 'none'} rounding
      * @property {'round' | 'up' | 'down'} roundingDirection
+     * @property {'auto' | '1' | '10' | '100' | '1000'} roundingStep
+     * @property {number} conversionFeePercent
      * @property {string} thousandSeparator
      * @property {string} decimalSeparator
      * @property {number} smartThreshold
@@ -87,6 +89,8 @@
       displayMode: 'append',
       rounding: '0',
       roundingDirection: 'round',
+      roundingStep: 'auto',
+      conversionFeePercent: 0,
       thousandSeparator: ' ',
       decimalSeparator: ',',
       smartThreshold: 100000,
@@ -244,11 +248,15 @@
       return { enabledCurrencies, ignoredSites, customCurrencies };
     }
 
+    const ALLOWED_THOUSAND_SEPARATORS = new Set([' ', '.', ',', '']);
+    const ALLOWED_ROUNDING_STEPS = new Set(['auto', '1', '10', '100', '1000']);
+
     /**
      * @param {Record<string, any>} raw
      * @returns {{
      *   rounding: ExtensionSettings['rounding'],
      *   roundingDirection: ExtensionSettings['roundingDirection'],
+     *   roundingStep: ExtensionSettings['roundingStep'],
      *   thousandSeparator: string,
      *   decimalSeparator: string,
      *   smartThreshold: number,
@@ -260,6 +268,23 @@
         raw.thousandSeparator === undefined && raw.separator !== undefined
           ? resolveLegacySeparator(raw.separator)
           : null;
+      let thousandSeparator = DEFAULT_SETTINGS.thousandSeparator;
+      if (legacy !== null) {
+        thousandSeparator = legacy.thousandSeparator;
+      } else if (typeof raw.thousandSeparator === 'string') {
+        if (ALLOWED_THOUSAND_SEPARATORS.has(raw.thousandSeparator)) {
+          thousandSeparator = raw.thousandSeparator;
+        } else if (raw.thousandSeparator.startsWith('base-ui-')) {
+          thousandSeparator = '';
+        }
+      }
+      let decimalSeparator =
+        legacy !== null ? legacy.decimalSeparator : raw.decimalSeparator === '.' ? '.' : ',';
+      if (thousandSeparator !== '' && thousandSeparator === decimalSeparator) {
+        decimalSeparator = thousandSeparator === '.' ? ',' : '.';
+      }
+      const stepStr =
+        raw.roundingStep !== undefined && raw.roundingStep !== null ? String(raw.roundingStep) : '';
       return {
         rounding: ['smart', '0', '2', 'none'].includes(raw.rounding)
           ? raw.rounding
@@ -267,14 +292,11 @@
         roundingDirection: ['round', 'up', 'down'].includes(raw.roundingDirection)
           ? raw.roundingDirection
           : DEFAULT_SETTINGS.roundingDirection,
-        thousandSeparator:
-          legacy !== null
-            ? legacy.thousandSeparator
-            : typeof raw.thousandSeparator === 'string'
-              ? raw.thousandSeparator
-              : DEFAULT_SETTINGS.thousandSeparator,
-        decimalSeparator:
-          legacy !== null ? legacy.decimalSeparator : raw.decimalSeparator === '.' ? '.' : ',',
+        roundingStep: /** @type {ExtensionSettings['roundingStep']} */ (
+          ALLOWED_ROUNDING_STEPS.has(stepStr) ? stepStr : DEFAULT_SETTINGS.roundingStep
+        ),
+        thousandSeparator,
+        decimalSeparator,
         smartThreshold:
           Number(raw.smartThreshold) > 0
             ? Number(raw.smartThreshold)
@@ -294,6 +316,7 @@
       const collections = normalizeSettingsCollections(raw);
       const formatting = normalizeFormattingSettings(raw);
       const minRaw = Number(raw.minimumAmount);
+      const feeRaw = Number(raw.conversionFeePercent);
       const throttleRaw = Number(raw.throttleMs);
       const refreshRaw = Number.parseInt(String(raw.refreshInterval ?? ''), 10);
       /** @type {DollarCurrency} */
@@ -310,6 +333,8 @@
           Currencies.normalizeCurrencyCode(raw.targetCurrency) || DEFAULT_SETTINGS.targetCurrency,
         displayMode: raw.displayMode === 'replace' ? 'replace' : 'append',
         ...formatting,
+        conversionFeePercent:
+          Number.isFinite(feeRaw) && feeRaw >= 0 ? Math.min(50, Math.round(feeRaw * 100) / 100) : 0,
         minimumAmount: Number.isFinite(minRaw) && minRaw >= 0 ? minRaw : 0,
         throttleMs:
           Number.isFinite(throttleRaw) && throttleRaw >= 0

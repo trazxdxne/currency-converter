@@ -124,6 +124,8 @@
       targetCurrency: 'RUB',
       rounding: '0',
       roundingDirection: 'round',
+      roundingStep: 'auto',
+      conversionFeePercent: 0,
       smartThreshold: 100000,
       smartStyle: 'classic',
       language: 'ru',
@@ -161,6 +163,10 @@
       }
       merged.assumeDollarIsUSD = merged.dollarCurrency !== 'none';
       merged.minimumAmount = Math.max(0, toFiniteNumber(merged.minimumAmount, 0));
+      merged.conversionFeePercent = Math.min(
+        50,
+        Math.max(0, Math.round(toFiniteNumber(merged.conversionFeePercent, 0) * 100) / 100)
+      );
       merged.smartThreshold = toFiniteNumber(merged.smartThreshold, 100000);
       if (!Array.isArray(merged.customCurrencies)) merged.customCurrencies = [];
       return Object.freeze(merged);
@@ -231,13 +237,59 @@
       return Number.isFinite(val) ? val : Number.NaN;
     }
 
+    /**
+     * @param {number} amount
+     * @param {string} from
+     * @param {string} to
+     * @param {number} feePercent
+     */
+    function applyConversionFee(amount, from, to, feePercent) {
+      if (from === to || !(feePercent > 0)) return amount;
+      return amount * (1 + feePercent / 100);
+    }
+
     // ---------- formatting ----------
+
+    const ALLOWED_THOUSAND_SEPARATORS = new Set([' ', '.', ',', '']);
+    const ALLOWED_ROUNDING_STEPS = new Set(['auto', '1', '10', '100', '1000']);
+    const EXPLICIT_STEP_LADDER = [1000, 100, 10, 1];
+    const FLOAT_EPS = 1e-9;
 
     /** @param {number} v @param {string} dir */
     function roundBy(v, dir) {
-      if (dir === 'up') return Math.ceil(v);
-      if (dir === 'down') return Math.floor(v);
-      return Math.round(v);
+      if (dir === 'up') {
+        const floored = Math.floor(v);
+        return v - floored <= FLOAT_EPS ? floored : Math.ceil(v - FLOAT_EPS);
+      }
+      if (dir === 'down') {
+        const ceiled = Math.ceil(v);
+        return ceiled - v <= FLOAT_EPS ? ceiled : Math.floor(v + FLOAT_EPS);
+      }
+      return Math.round(v + (v >= 0 ? FLOAT_EPS : -FLOAT_EPS));
+    }
+
+    /** @param {number} absVal @param {unknown} rawStep */
+    function resolveRoundingStep(absVal, rawStep) {
+      const stepKey = rawStep !== undefined && rawStep !== null ? String(rawStep) : 'auto';
+      if (!ALLOWED_ROUNDING_STEPS.has(stepKey) || stepKey === 'auto') {
+        if (absVal >= 100000) return 1000;
+        if (absVal >= 10000) return 100;
+        if (absVal >= 1000) return 50;
+        if (absVal >= 100) return 10;
+        return 1;
+      }
+      const step = Number(stepKey);
+      if (absVal < step) {
+        return EXPLICIT_STEP_LADDER.find((s) => s < step && s <= absVal) || 1;
+      }
+      return step;
+    }
+
+    /** @param {number} val @param {unknown} rawStep @param {string} dir */
+    function roundToStep(val, rawStep, dir) {
+      const step = resolveRoundingStep(Math.abs(val), rawStep);
+      const rounded = step <= 1 ? roundBy(val, dir) : roundBy(val / step, dir) * step;
+      return Object.is(rounded, -0) ? 0 : rounded;
     }
 
     /** @type {Array<[number, string, string, string]>} */
@@ -254,45 +306,63 @@
       const dir = s.roundingDirection;
       let num = val;
       let suffix = '';
-      let abbreviated = false;
+      let str = '';
       if (mode === 'smart') {
-        const rounded = roundBy(num, dir);
+        const stepped = roundToStep(num, s.roundingStep, dir);
         const step =
-          rounded >= s.smartThreshold ? SMART_STEPS.find((st) => rounded >= st[0]) : undefined;
+          Math.abs(stepped) >= s.smartThreshold
+            ? SMART_STEPS.find((st) => Math.abs(stepped) >= st[0])
+            : undefined;
         if (step) {
-          abbreviated = true;
-          num = num / step[0];
+          num = roundBy((stepped / step[0]) * 100, dir) / 100;
+          if (Object.is(num, -0)) num = 0;
           suffix = s.smartStyle === 'slang' ? step[1] : lang === 'en' ? step[2] : step[3];
+          str = num
+            .toFixed(2)
+            .replace(/\.00$/, '')
+            .replace(/(\.\d)0$/, '$1');
         } else {
-          num = rounded;
+          num = stepped;
+          str = num.toFixed(0);
         }
       } else if (mode === '0') {
-        num = roundBy(num, dir);
+        num = roundToStep(num, s.roundingStep, dir);
+        str = num.toFixed(0);
       } else if (mode === '2') {
-        num = roundBy(num * 100, dir) / 100;
-      }
-      let str;
-      if (abbreviated)
+        num = roundBy(num * 100, 'round') / 100;
+        if (Object.is(num, -0)) num = 0;
+        str = num.toFixed(2);
+      } else {
+        num = roundBy(num * 10000, 'round') / 10000;
+        if (Object.is(num, -0)) num = 0;
         str = num
-          .toFixed(2)
-          .replace(/\.00$/, '')
-          .replace(/(\.\d)0$/, '$1');
-      else if (mode === '2') str = num.toFixed(2);
-      else if (mode === '0' || mode === 'smart') str = num.toFixed(0);
-      else str = Math.round(num * 100) / 100 === num ? String(num) : num.toFixed(2);
+          .toFixed(4)
+          .replace(/(\.\d*?[1-9])0+$/, '$1')
+          .replace(/\.0+$/, '');
+      }
       const [int, dec = ''] = str.split('.');
       return { int, dec, suffix };
     }
 
     /** @param {Record<string, any>} s @param {string} lang */
     function resolveSeparators(s, lang) {
-      const thousand =
-        s.thousandSeparator !== undefined ? s.thousandSeparator : lang === 'en' ? ',' : ' ';
-      let decimal = s.decimalSeparator;
+      let thousand = lang === 'en' ? ',' : ' ';
+      if (typeof s.thousandSeparator === 'string') {
+        if (ALLOWED_THOUSAND_SEPARATORS.has(s.thousandSeparator)) {
+          thousand = s.thousandSeparator;
+        } else if (s.thousandSeparator.startsWith('base-ui-')) {
+          thousand = '';
+        }
+      }
+      let decimal =
+        s.decimalSeparator === '.' || s.decimalSeparator === ',' ? s.decimalSeparator : undefined;
       if (decimal === undefined) {
         if (thousand === '.') decimal = ',';
         else if (thousand === ',') decimal = '.';
         else decimal = lang === 'en' ? '.' : ',';
+      }
+      if (thousand !== '' && thousand === decimal) {
+        decimal = thousand === '.' ? ',' : '.';
       }
       return { thousand, decimal };
     }
@@ -487,8 +557,14 @@
       if (!Number.isFinite(amount)) return { ok: false, reason: 'invalid_input' };
       const from = swapped ? env.target : source;
       const to = swapped ? source : env.target;
-      const converted = convert(amount, from, to, env.rates);
-      if (!Number.isFinite(converted)) return { ok: false, reason: 'no_rate', from, to };
+      const convertedBase = convert(amount, from, to, env.rates);
+      if (!Number.isFinite(convertedBase)) return { ok: false, reason: 'no_rate', from, to };
+      const converted = applyConversionFee(
+        convertedBase,
+        from,
+        to,
+        env.settings.conversionFeePercent
+      );
       const formatted = formatCurrency(converted, to, env.settings);
       const filteredByMinimum = !ignore && converted < env.settings.minimumAmount;
       let preview = `${text} (${formatted})`;
@@ -613,8 +689,15 @@
         const amount = parseNumber(cand.numberText, from) * parseMultiplier(cand.multiplier);
         if (!Number.isFinite(amount) || amount <= 0) return null;
         if (source === 'table' && failsImplicitGuards(text, cand, amount)) return null;
-        const converted = convert(amount, from, target, rates);
-        if (!Number.isFinite(converted) || converted < settings.minimumAmount) return null;
+        const convertedBase = convert(amount, from, target, rates);
+        if (!Number.isFinite(convertedBase)) return null;
+        const converted = applyConversionFee(
+          convertedBase,
+          from,
+          target,
+          settings.conversionFeePercent
+        );
+        if (converted < settings.minimumAmount) return null;
         const match = {
           text: text.slice(cand.start, cand.end),
           amount,
@@ -666,13 +749,16 @@
 
       /** @param {string} original @param {string} from @param {string} to */
       function formatRateTooltip(original, from, to) {
-        const rate = convert(1, from, to, rates);
-        if (!Number.isFinite(rate)) return original;
+        const rawRate = convert(1, from, to, rates);
+        if (!Number.isFinite(rawRate)) return original;
+        const fee = from !== to ? settings.conversionFeePercent : 0;
+        const rate = applyConversionFee(rawRate, from, to, fee);
         const dSep = settings.decimalSeparator || (settings.language === 'en' ? '.' : ',');
         const localized = (rate >= 1 ? rate.toFixed(2) : rate.toFixed(4)).replace('.', dSep);
         const sym = Currencies.getSymbol(to);
         const shown = Currencies.isPrefixSymbol(to) ? sym + localized : `${localized} ${sym}`;
-        return `${original} (${shown})`;
+        const feeNote = fee > 0 ? ` · +${String(fee).replace('.', dSep)}%` : '';
+        return `${original} (${shown}${feeNote})`;
       }
 
       /** @param {string} input @param {{ ignoreEnabledFilter?: boolean, swapped?: boolean, defaultSource?: string }} [opts] */

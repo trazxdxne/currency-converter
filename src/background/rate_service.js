@@ -198,13 +198,26 @@
 
         if (providerId === 'auto') {
           const chain = providers.buildProviderChain({ rateProvider: 'auto' });
-          const res = await tryProvider(chain[0]);
-          if (!res.ok) return { ok: false, error: res.error, status: res.status };
+          /** @type {{ error: string, status?: number } | null} */
+          let firstFailure = null;
+          for (const entry of chain) {
+            const res = await tryProvider(entry);
+            if (res.ok) {
+              return {
+                ok: true,
+                source: res.source,
+                count: Object.keys(res.rates).length,
+                rates: res.rates
+              };
+            }
+            if (!firstFailure) {
+              firstFailure = { error: String(res.error || 'network'), status: res.status };
+            }
+          }
           return {
-            ok: true,
-            source: res.source,
-            count: Object.keys(res.rates).length,
-            rates: res.rates
+            ok: false,
+            error: firstFailure?.error || 'network',
+            status: firstFailure?.status
           };
         }
 

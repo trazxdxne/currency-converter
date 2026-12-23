@@ -6,6 +6,9 @@ const path = require('node:path');
 const { test, expect, chromium } = require('@playwright/test');
 
 const EXTENSION_PATH = path.resolve(__dirname, '..', '..', 'dist');
+const MANIFEST_VERSION = JSON.parse(
+  fs.readFileSync(path.resolve(__dirname, '..', '..', 'manifest.json'), 'utf8')
+).version;
 
 const DETERMINISTIC_RATES = Object.freeze({
   USD: 1,
@@ -179,7 +182,7 @@ test.describe('Unpacked MV3 Extension E2E', () => {
     await expect(shopPage.locator('#usdItem .cur-conv-rub')).toContainText('9 000 ₽');
     await expect(shopPage.locator('#multItem .cur-conv-rub')).toContainText('135 000 ₽');
     await expect(shopPage.locator('#eurDashItem .cur-conv-rub')).toContainText('50 000 ₽');
-    await expect(shopPage.locator('#bynLowerItem .cur-conv-rub')).toContainText('329 ₽');
+    await expect(shopPage.locator('#bynLowerItem .cur-conv-rub')).toContainText('330 ₽');
     await expect(shopPage.locator('#siblingItem .cur-conv-rub')).toContainText('5 400 ₽');
 
     await expect(shopPage.locator('#bareDashItem .cur-conv-wrap')).toHaveCount(0);
@@ -275,9 +278,9 @@ test.describe('Unpacked MV3 Extension E2E', () => {
     await optionsPage.getByRole('option', { name: /Auto chain|Автовыбор/ }).click();
     await expect(optionsPage.locator('#customApiBuilder')).toBeHidden();
 
-    // Dynamic version badge matches manifest v3.0.0
-    await expect(optionsPage.locator('#optionsVersionBadge')).toHaveText('v3.0.0');
-    await expect(popupPage.locator('#versionBadge')).toHaveText('v3.0.0');
+    // Dynamic version badge matches manifest version
+    await expect(optionsPage.locator('#optionsVersionBadge')).toHaveText(`v${MANIFEST_VERSION}`);
+    await expect(popupPage.locator('#versionBadge')).toHaveText(`v${MANIFEST_VERSION}`);
 
     // Tab 2 Currencies: lower minimumAmount back to 0, then All (enables AMD with hardware filter), Clear ([]), and Reset (15 defaults)
     await optionsPage.locator('#tab-currencies').click();
@@ -293,5 +296,25 @@ test.describe('Unpacked MV3 Extension E2E', () => {
     await optionsPage.locator('#presetResetBtn').click();
     await expect(optionsPage.locator('#sourceCurrenciesChipsContainer .chip')).toHaveCount(15);
     await expect(shopPage.locator('#usdItem .cur-conv-rub')).toContainText('9 000 ₽');
+
+    // Tab 3 Format: Thousands separator "None" must save "" and avoid base-ui- artifacts
+    await optionsPage.locator('#tab-format').click();
+    await optionsPage.getByRole('button', { name: /^(None|Нет)$/ }).click();
+    await expect(optionsPage.locator('#optionsSaveIndicator')).toHaveAttribute(
+      'data-state',
+      'saved'
+    );
+    const savedSep = await optionsPage.evaluate(async () => {
+      const s = await chrome.storage.sync.get(['thousandSeparator']);
+      return s.thousandSeparator;
+    });
+    expect(savedSep).toBe('');
+    await expect(shopPage.locator('#usdItem .cur-conv-rub')).toContainText('9000 ₽');
+    await expect(optionsPage.locator('#formatLiveSample')).not.toContainText('base-ui-');
+
+    // Tab 5 Rates: Conversion fee 5% applies before rounding on live webpage
+    await optionsPage.locator('#tab-rates').click();
+    await optionsPage.locator('[data-fee-preset="5"]').click();
+    await expect(shopPage.locator('#usdItem .cur-conv-rub')).toContainText('9450 ₽');
   });
 });

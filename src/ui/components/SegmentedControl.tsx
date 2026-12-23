@@ -22,6 +22,9 @@ export interface SegmentedControlProps<T extends string> {
   size?: 'sm' | 'md';
 }
 
+const encode = (v: string) => `seg:${v}`;
+const decode = (v: string) => (v.startsWith('seg:') ? v.slice(4) : v);
+
 export function SegmentedControl<T extends string>({
   value,
   options,
@@ -35,12 +38,15 @@ export function SegmentedControl<T extends string>({
   return (
     <ToggleGroupRoot
       type="single"
-      value={[value]}
+      value={[encode(value)]}
       aria-label={ariaLabel}
       onValueChange={(nextValues) => {
         const chosen = Array.isArray(nextValues) ? nextValues[nextValues.length - 1] : undefined;
-        if (typeof chosen === 'string' && chosen !== value) {
-          onValueChange(chosen as T);
+        if (typeof chosen === 'string') {
+          const decoded = decode(chosen);
+          if (decoded !== value) {
+            onValueChange(decoded as T);
+          }
         }
       }}
       className={cn(
@@ -52,7 +58,7 @@ export function SegmentedControl<T extends string>({
       {options.map((opt) => (
         <ToggleGroupItem
           key={opt.value}
-          value={opt.value}
+          value={encode(opt.value)}
           disabled={opt.disabled}
           aria-label={opt.ariaLabel}
           className={cn(

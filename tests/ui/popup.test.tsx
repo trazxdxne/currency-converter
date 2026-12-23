@@ -331,4 +331,37 @@ describe('PopupApp (SmoothUI UX)', () => {
       'busy'
     );
   });
+
+  it('reloads rates on local storage updates, strips currency aliases like kc/TL, and shows conversion fee in rate hint', async () => {
+    const user = userEvent.setup();
+    const ctx = renderPopup({
+      sync: { language: 'en', targetCurrency: 'RUB', conversionFeePercent: 3, roundingStep: '1' }
+    });
+
+    await waitFor(() => {
+      expect(ctx.container.querySelector('#calcRateHint')?.textContent).toBe(
+        '1 USD = 92.70 RUB · +3%'
+      );
+    });
+
+    // Background rate update pushes new local rates into open popup
+    await ctx.storage.saveRates({ ...currencies.FALLBACK_RATES, USD: 1, RUB: 100 }, 'fawazahmed0');
+    await waitFor(() => {
+      expect(ctx.container.querySelector('#calcRateHint')?.textContent).toBe(
+        '1 USD = 103.00 RUB · +3%'
+      );
+    });
+
+    // Dynamic alias stripping: kc -> CZK, TL -> TRY
+    const input = ctx.container.querySelector('#calcInput') as HTMLInputElement;
+    await user.clear(input);
+    await user.type(input, '500 kc');
+    expect(input.value).toBe('500');
+    expect(ctx.container.querySelector('#calcSwapText')?.textContent).toBe('CZK → RUB');
+
+    await user.clear(input);
+    await user.type(input, '100 TL');
+    expect(input.value).toBe('100');
+    expect(ctx.container.querySelector('#calcSwapText')?.textContent).toBe('TRY → RUB');
+  });
 });

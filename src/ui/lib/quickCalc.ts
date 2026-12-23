@@ -34,33 +34,27 @@ export function parseQuickInput(
   if (!normalized) return null;
 
   const symbol = currencies.getSymbol(normalized);
-  const candidates = [
-    symbol,
-    normalized,
-    normalized === 'USD' ? 'US$' : '',
-    normalized === 'CAD' ? 'C$' : '',
-    normalized === 'AUD' ? 'A$' : '',
-    normalized === 'NZD' ? 'NZ$' : '',
-    normalized === 'SGD' ? 'S$' : '',
-    normalized === 'HKD' ? 'HK$' : '',
-    normalized === 'BRL' ? 'R$' : '',
-    normalized === 'UAH' ? 'грн.' : '',
-    normalized === 'UAH' ? 'грн' : '',
-    normalized === 'RUB' ? 'руб.' : '',
-    normalized === 'RUB' ? 'руб' : ''
-  ]
-    .filter(Boolean)
-    .sort((a, b) => b.length - a.length);
+  const aliasTokens = Object.entries(currencies.DEFAULT_SYMBOL_MAP)
+    .filter(([, code]) => code === normalized)
+    .map(([token]) => token);
+  const customTokens = (engine.settings.customCurrencies || [])
+    .filter((item) => currencies.normalizeCurrencyCode(item.code) === normalized)
+    .map((item) => item.symbol.trim());
+
+  const candidates = Array.from(
+    new Set([symbol, normalized, ...aliasTokens, ...customTokens].filter(Boolean))
+  ).sort((a, b) => b.length - a.length);
+
+  const LETTER_START = /^[A-Za-z\u0400-\u04FF\u00C0-\u024F]/;
+  const LETTER_END = /[A-Za-z\u0400-\u04FF\u00C0-\u024F]$/;
 
   let stripped = trimmed;
   for (const token of candidates) {
-    const isAsciiWord = /^[A-Za-z]+$/.test(token);
-    const re = isAsciiWord
-      ? new RegExp(
-          `(?<![A-Za-z\\u0400-\\u04FF])${escapeRegExp(token)}(?![A-Za-z\\u0400-\\u04FF])`,
-          'i'
-        )
-      : new RegExp(escapeRegExp(token), 'i');
+    const startBound = LETTER_START.test(token)
+      ? '(?<![A-Za-z\\u0400-\\u04FF\\u00C0-\\u024F])'
+      : '';
+    const endBound = LETTER_END.test(token) ? '(?![A-Za-z\\u0400-\\u04FF\\u00C0-\\u024F])' : '';
+    const re = new RegExp(`${startBound}${escapeRegExp(token)}${endBound}`, 'i');
     if (re.test(stripped)) {
       stripped = stripped.replace(re, ' ');
       break;

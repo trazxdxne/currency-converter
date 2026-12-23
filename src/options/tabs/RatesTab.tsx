@@ -1,10 +1,17 @@
-import { ExternalLink, Eye, EyeOff, Wallet } from 'lucide-react';
+import { ExternalLink, Eye, EyeOff, Percent, Wallet } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useMemo, useState } from 'react';
 import Alert from '@/components/smoothui/alert';
 import Badge from '@/components/smoothui/badge';
 import Input from '@/components/smoothui/input';
 import InputGroup, { InputGroupAddon } from '@/components/smoothui/input-group';
+import {
+  NumberFieldDecrement,
+  NumberFieldGroup,
+  NumberFieldIncrement,
+  NumberFieldInput,
+  NumberFieldRoot
+} from '@/components/smoothui/number-field';
 import Select from '@/components/smoothui/select';
 import SmoothButton from '@/components/smoothui/smooth-button';
 import Switch from '@/components/smoothui/switch';
@@ -566,6 +573,68 @@ export function RatesTab({
             </a>
           </p>
         )}
+      </SettingsCard>
+
+      <SettingsCard
+        id="conversionFeeCard"
+        icon={<Percent className="size-4" aria-hidden="true" />}
+        title={i18n.t(lang, 'conversionFeeTitle')}
+        description={i18n.t(lang, 'conversionFeeSub')}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <label htmlFor="conversionFeeInput" className="font-semibold text-foreground text-xs">
+            {i18n.t(lang, 'conversionFeeLabel')}
+          </label>
+          <div className="flex items-center gap-2">
+            <NumberFieldRoot
+              value={settings.conversionFeePercent}
+              min={0}
+              max={50}
+              step={0.5}
+              onValueChange={(val) => {
+                const clamped =
+                  val !== null && Number.isFinite(val) && val >= 0
+                    ? Math.min(50, Math.round(val * 100) / 100)
+                    : 0;
+                onPatch({ conversionFeePercent: clamped });
+              }}
+            >
+              <NumberFieldGroup>
+                <NumberFieldDecrement />
+                <NumberFieldInput
+                  id="conversionFeeInput"
+                  aria-label={i18n.t(lang, 'conversionFeeLabel')}
+                />
+                <NumberFieldIncrement />
+              </NumberFieldGroup>
+            </NumberFieldRoot>
+            <span
+              id="conversionFeeUnit"
+              className="rounded-md bg-muted px-2 py-1 font-mono font-semibold text-foreground text-xs"
+            >
+              %
+            </span>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5 border-border border-t pt-3">
+          <span className="font-semibold text-muted-foreground text-xs">
+            {i18n.t(lang, 'conversionFeePresetsLabel')}
+          </span>
+          {([0, 2, 3, 5] as const).map((preset) => (
+            <SmoothButton
+              key={preset}
+              type="button"
+              data-fee-preset={preset}
+              variant={settings.conversionFeePercent === preset ? 'candy' : 'outline'}
+              color={settings.conversionFeePercent === preset ? 'accent' : undefined}
+              size="xs"
+              onClick={() => onPatch({ conversionFeePercent: preset })}
+            >
+              {`${preset}%`}
+            </SmoothButton>
+          ))}
+        </div>
       </SettingsCard>
     </div>
   );

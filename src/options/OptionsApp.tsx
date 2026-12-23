@@ -412,6 +412,35 @@ export function OptionsApp({
     setBackupStatus({ state: 'ok', text: i18n.t(draft.language, 'backupExported') });
   }, [i18n, storage.SCHEMA_VERSION]);
 
+  const commitExternalSettings = useCallback(
+    async (next: ExtensionSettings) => {
+      if (saveTimerRef.current) {
+        clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      const prev = lastSavedRef.current;
+      const providerChanged = next.rateProvider !== prev.provider;
+      const intervalChanged = next.refreshInterval !== prev.interval;
+      await storage.saveSettings(next);
+      lastSavedRef.current = {
+        provider: next.rateProvider || 'auto',
+        customOrigin: providers.toOriginPattern(next.customApiConfig?.url || ''),
+        secret: secretsRef.current[next.rateProvider || 'auto'] || '',
+        interval: next.refreshInterval
+      };
+      if (intervalChanged) {
+        await sendRuntimePromise(runtime, {
+          action: 'updateAlarm',
+          interval: next.refreshInterval
+        });
+      }
+      if (providerChanged) {
+        await sendRuntimePromise(runtime, { action: 'refreshRates' });
+      }
+    },
+    [providers, runtime, storage]
+  );
+
   const handleImportSettings = useCallback(
     async (file: File) => {
       const currentLang = settingsRef.current.language || 'ru';
@@ -422,7 +451,7 @@ export function OptionsApp({
           throw new Error('Invalid JSON');
         }
         const normalized = storage.normalizeSettingsRecord(parsed as Record<string, unknown>);
-        await storage.saveSettings(normalized);
+        await commitExternalSettings(normalized);
         settingsRef.current = normalized;
         setSettings(normalized);
         i18n.applyTheme(normalized.theme || 'system', document);
@@ -433,7 +462,7 @@ export function OptionsApp({
         setBackupStatus({ state: 'error', text: i18n.t(currentLang, 'backupInvalidFile') });
       }
     },
-    [i18n, storage]
+    [commitExternalSettings, i18n, storage]
   );
 
   const handleResetSettings = useCallback(async () => {
@@ -443,7 +472,7 @@ export function OptionsApp({
       language: current.language,
       theme: current.theme
     });
-    await storage.saveSettings(defaults);
+    await commitExternalSettings(defaults);
     settingsRef.current = defaults;
     setSettings(defaults);
     setLiveInput(defaults.targetCurrency === 'USD' ? '€149.99' : '$149.99');
@@ -452,7 +481,7 @@ export function OptionsApp({
     document.documentElement.setAttribute('lang', defaults.language || 'ru');
     setSaveState('saved');
     setBackupStatus({ state: 'ok', text: i18n.t(defaults.language, 'backupResetDone') });
-  }, [i18n, storage]);
+  }, [commitExternalSettings, i18n, storage]);
 
   const handleTabChange = (next: string | number | null) => {
     const normalized = normalizeTab(typeof next === 'string' ? next : null);

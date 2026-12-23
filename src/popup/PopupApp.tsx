@@ -104,7 +104,13 @@ export function PopupApp({
         if (active) setReady(true);
       });
 
-    const unsub = storage.onContentRelevantChange(async () => {
+    const unsub = storage.onContentRelevantChange(async ({ area }) => {
+      if (area === 'local') {
+        const nextRates = await storage.getRates();
+        if (!active) return;
+        setRatesData(nextRates);
+        return;
+      }
       const next = await storage.getSettings();
       if (!active) return;
       setSettings(next);
@@ -185,7 +191,10 @@ export function PopupApp({
     const activeTo = evalResult.ok ? evalResult.to : toCode;
     const fromRate = ratesData.rates[activeFrom];
     const toRate = ratesData.rates[activeTo];
-    const unitRate = fromRate > 0 && toRate > 0 ? toRate / fromRate : null;
+    const fee = activeFrom !== activeTo ? settings.conversionFeePercent : 0;
+    const unitRate =
+      fromRate > 0 && toRate > 0 ? (toRate / fromRate) * (fee > 0 ? 1 + fee / 100 : 1) : null;
+    const feeSuffix = fee > 0 ? ` · +${fee}%` : '';
     return {
       from: activeFrom,
       to: activeTo,
@@ -193,10 +202,10 @@ export function PopupApp({
       formatted: evalResult.ok ? evalResult.formatted : '—',
       rateHint:
         evalResult.ok && unitRate !== null
-          ? `1 ${activeFrom} = ${unitRate >= 1 ? unitRate.toFixed(2) : unitRate.toFixed(4)} ${activeTo}`
+          ? `1 ${activeFrom} = ${unitRate >= 1 ? unitRate.toFixed(2) : unitRate.toFixed(4)} ${activeTo}${feeSuffix}`
           : ''
     };
-  }, [evalResult, fromCode, ratesData.rates, toCode]);
+  }, [evalResult, fromCode, ratesData.rates, settings.conversionFeePercent, toCode]);
 
   const isSiteIgnored =
     siteState.kind === 'web' &&

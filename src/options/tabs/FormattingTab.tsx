@@ -1,6 +1,7 @@
 import { Type } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import MotionSwitch from '@/components/smoothui/motion-switch';
+import Select from '@/components/smoothui/select';
 import { SegmentedControl } from '@/ui/components/SegmentedControl';
 import { SettingsCard } from '@/ui/components/SettingsCard';
 import type {
@@ -9,6 +10,7 @@ import type {
   I18nApi,
   RoundingDirection,
   RoundingMode,
+  RoundingStep,
   SmartStyle
 } from '@/ui/lib/ext';
 
@@ -23,8 +25,17 @@ export function FormattingTab({ settings, engine, i18n, onPatch }: FormattingTab
   const lang = settings.language || 'ru';
   const reduced = useReducedMotion();
 
-  const sampleNumber = settings.rounding === 'smart' ? 154320.5 : 12345.67;
+  const sampleNumber =
+    settings.rounding === 'smart' ? 154320.5 : settings.rounding === 'none' ? 12345.6789 : 12345.67;
   const formattedSample = engine.formatAmount(sampleNumber);
+  const showDirectionControls = settings.rounding === '0' || settings.rounding === 'smart';
+  const stepOptions = [
+    { value: 'auto', label: i18n.t(lang, 'roundingStepAuto') },
+    { value: '1', label: i18n.t(lang, 'roundingStep1') },
+    { value: '10', label: i18n.t(lang, 'roundingStep10') },
+    { value: '100', label: i18n.t(lang, 'roundingStep100') },
+    { value: '1000', label: i18n.t(lang, 'roundingStep1000') }
+  ];
 
   const handleThousandChange = (next: string) => {
     const patch: Partial<ExtensionSettings> = { thousandSeparator: next };
@@ -86,7 +97,7 @@ export function FormattingTab({ settings, engine, i18n, onPatch }: FormattingTab
         </div>
 
         <AnimatePresence initial={false}>
-          {settings.rounding !== 'none' && (
+          {showDirectionControls && (
             <motion.div
               id="roundingDirRow"
               initial={reduced ? false : { opacity: 0, height: 0 }}
@@ -95,21 +106,41 @@ export function FormattingTab({ settings, engine, i18n, onPatch }: FormattingTab
               transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }}
               className="overflow-hidden"
             >
-              <div className="flex flex-col gap-1.5 pt-1">
-                <span className="font-semibold text-foreground text-xs">
-                  {i18n.t(lang, 'roundingDirLabel')}
-                </span>
-                <SegmentedControl<RoundingDirection>
-                  value={settings.roundingDirection}
-                  fullWidth
-                  aria-label={i18n.t(lang, 'roundingDirLabel')}
-                  onValueChange={(next) => onPatch({ roundingDirection: next })}
-                  options={[
-                    { value: 'round', label: i18n.t(lang, 'roundShortMath') },
-                    { value: 'up', label: i18n.t(lang, 'roundShortUp') },
-                    { value: 'down', label: i18n.t(lang, 'roundShortDown') }
-                  ]}
-                />
+              <div className="grid grid-cols-1 gap-4 pt-1 sm:grid-cols-[minmax(0,1fr)_148px]">
+                <div className="flex flex-col gap-1.5">
+                  <span className="font-semibold text-foreground text-xs">
+                    {i18n.t(lang, 'roundingDirLabel')}
+                  </span>
+                  <SegmentedControl<RoundingDirection>
+                    value={settings.roundingDirection}
+                    fullWidth
+                    aria-label={i18n.t(lang, 'roundingDirLabel')}
+                    onValueChange={(next) => onPatch({ roundingDirection: next })}
+                    options={[
+                      { value: 'round', label: i18n.t(lang, 'roundShortMath') },
+                      { value: 'up', label: i18n.t(lang, 'roundShortUp') },
+                      { value: 'down', label: i18n.t(lang, 'roundShortDown') }
+                    ]}
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <label
+                    htmlFor="roundingStepSelect"
+                    className="font-semibold text-foreground text-xs"
+                  >
+                    {i18n.t(lang, 'roundingStepLabel')}
+                  </label>
+                  <Select
+                    id="roundingStepSelect"
+                    value={settings.roundingStep}
+                    options={stepOptions}
+                    onValueChange={(next) => onPatch({ roundingStep: next as RoundingStep })}
+                    size="sm"
+                    aria-label={i18n.t(lang, 'roundingStepLabel')}
+                    className="h-9 w-full justify-between"
+                  />
+                </div>
               </div>
             </motion.div>
           )}

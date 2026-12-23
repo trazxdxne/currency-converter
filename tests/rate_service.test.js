@@ -200,6 +200,29 @@ describe('CurrencyExt.rateService - testProvider, alarms and messages', () => {
     assert.equal(autoRes.ok, true);
     assert.equal(autoRes.count, 3);
 
+    // Auto test falls back to second provider when primary fails
+    const fallbackEnv = makeEnv({
+      responses: [jsonResponse({}, false, 503), jsonResponse(FAWAZ_GOOD)]
+    });
+    const fallbackAuto = await fallbackEnv.service.testProvider({ providerId: 'auto' });
+    assert.equal(fallbackAuto.ok, true);
+    assert.equal(fallbackAuto.source, 'fawazahmed0_pages');
+    assert.equal(fallbackEnv.calls.length, 2);
+
+    // Auto test returns first failure when entire chain fails
+    const deadEnv = makeEnv({
+      responses: [
+        jsonResponse({}, false, 429),
+        jsonResponse({}, false, 500),
+        jsonResponse({}, false, 500),
+        jsonResponse({}, false, 500)
+      ]
+    });
+    const failedAuto = await deadEnv.service.testProvider({ providerId: 'auto' });
+    assert.equal(failedAuto.ok, false);
+    assert.equal(failedAuto.error, 'http_429');
+    assert.equal(failedAuto.status, 429);
+
     const missingKey = await env.service.testProvider({ providerId: 'currencyapi', secret: '' });
     assert.equal(missingKey.ok, false);
     assert.equal(missingKey.error, 'missing_api_key');

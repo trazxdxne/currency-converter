@@ -226,7 +226,7 @@ describe('OptionsApp (5-Tab SmoothUI UX)', () => {
     });
   });
 
-  it('hides Rounding direction in Exact mode, shows Compact options only in Compact mode, and guards separator conflicts', async () => {
+  it('hides Rounding direction and step in 0.00 and Exact modes, shows them in Whole and Compact, fixes separator None, and guards separator conflicts', async () => {
     const user = userEvent.setup();
     const ctx = renderOptions({
       sync: { language: 'en', rounding: '0', thousandSeparator: ' ', decimalSeparator: ',' }
@@ -239,7 +239,13 @@ describe('OptionsApp (5-Tab SmoothUI UX)', () => {
 
     expect(ctx.container.querySelector('#formatLiveSample')).toBeInTheDocument();
     expect(ctx.container.querySelector('#roundingDirRow')).toBeInTheDocument();
+    expect(ctx.container.querySelector('#roundingStepSelect')).toBeInTheDocument();
     expect(ctx.container.querySelector('#smartOptionsRow')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '0.00' }));
+    await waitFor(() => {
+      expect(ctx.container.querySelector('#roundingDirRow')).not.toBeInTheDocument();
+    });
 
     await user.click(screen.getByRole('button', { name: 'Exact' }));
     await waitFor(() => {
@@ -249,11 +255,32 @@ describe('OptionsApp (5-Tab SmoothUI UX)', () => {
     await user.click(screen.getByRole('button', { name: 'Compact' }));
     await waitFor(() => {
       expect(ctx.container.querySelector('#smartOptionsRow')).toBeInTheDocument();
+      expect(ctx.container.querySelector('#roundingDirRow')).toBeInTheDocument();
     });
 
-    // Separator conflict guard
+    // Switch back to Whole, select step 100 and direction Up
+    await user.click(screen.getByRole('button', { name: 'Whole' }));
+    await user.click(ctx.container.querySelector('#roundingStepSelect') as HTMLButtonElement);
+    await user.click(await screen.findByRole('option', { name: '100' }));
+    await user.click(screen.getByRole('button', { name: 'Up' }));
+    await waitFor(async () => {
+      const saved = await ctx.storage.getSettings();
+      expect(saved.roundingStep).toBe('100');
+      expect(saved.roundingDirection).toBe('up');
+    });
+
+    // Separator None must save empty string (never base-ui-_r_...)
     const thousandsGroup = screen.getByRole('group', { name: 'Thousands separator' });
     const decimalGroup = screen.getByRole('group', { name: 'Decimal separator' });
+    await user.click(within(thousandsGroup).getByRole('button', { name: 'None' }));
+    await waitFor(async () => {
+      const saved = await ctx.storage.getSettings();
+      expect(saved.thousandSeparator).toBe('');
+    });
+    expect(ctx.container.querySelector('#formatLiveSample')?.textContent).not.toContain('base-ui-');
+    expect(ctx.container.querySelector('#livePriceSpan')?.textContent).not.toContain('base-ui-');
+
+    // Separator conflict guard
     await user.click(within(decimalGroup).getByRole('button', { name: 'Dot .' }));
     await user.click(within(thousandsGroup).getByRole('button', { name: 'Dot .' }));
     await waitFor(async () => {
@@ -261,6 +288,47 @@ describe('OptionsApp (5-Tab SmoothUI UX)', () => {
       expect(saved.thousandSeparator).toBe('.');
       expect(saved.decimalSeparator).toBe(',');
     });
+  });
+
+  it('configures conversion fee presets on Rates tab and cancels pending debounced saves on Reset', async () => {
+    const user = userEvent.setup();
+    const ctx = renderOptions({
+      sync: {
+        language: 'en',
+        targetCurrency: 'RUB',
+        refreshInterval: 15,
+        rateProvider: 'open_er_api'
+      }
+    });
+
+    await waitFor(() => {
+      expect(ctx.container.querySelector('#tab-rates')).toBeInTheDocument();
+    });
+    await user.click(ctx.container.querySelector('#tab-rates') as HTMLButtonElement);
+    expect(ctx.container.querySelector('#conversionFeeCard')).toBeInTheDocument();
+
+    await user.click(ctx.container.querySelector('[data-fee-preset="3"]') as HTMLButtonElement);
+    await waitFor(async () => {
+      const saved = await ctx.storage.getSettings();
+      expect(saved.conversionFeePercent).toBe(3);
+    });
+    expect(ctx.container.querySelector('#sandboxUnitRate')?.textContent).toBe(
+      '1 USD = 92.70 RUB · +3%'
+    );
+
+    // Reset from General cancels pending save and notifies service worker of interval & provider changes
+    await user.click(ctx.container.querySelector('#tab-general') as HTMLButtonElement);
+    await user.click(ctx.container.querySelector('#resetSettingsBtn') as HTMLButtonElement);
+    await user.click(await screen.findByRole('button', { name: 'Reset' }));
+
+    await waitFor(async () => {
+      const saved = await ctx.storage.getSettings();
+      expect(saved.conversionFeePercent).toBe(0);
+      expect(saved.refreshInterval).toBe(60);
+      expect(saved.rateProvider).toBe('auto');
+    });
+    expect(ctx.messages.some((m) => m.action === 'updateAlarm' && m.interval === 60)).toBe(true);
+    expect(ctx.messages.some((m) => m.action === 'refreshRates')).toBe(true);
   });
 
   it('shows inline validation on Sites tab for invalid and duplicate paused domains', async () => {

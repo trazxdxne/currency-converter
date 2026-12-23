@@ -92,12 +92,14 @@ function createFakeStoragePort(initialSync = {}, initialLocal = {}) {
 }
 
 describe('CurrencyExt.storage - Defaults & Schema v2 Migration', () => {
-  it('returns v2.5 defaults on empty storage (roundingDirection="round", minimumAmount=0, throttleMs=150)', async () => {
+  it('returns v2.5 defaults on empty storage (roundingDirection="round", roundingStep="auto", conversionFeePercent=0, minimumAmount=0, throttleMs=150)', async () => {
     const { port } = createFakeStoragePort();
     const store = StorageModule.createStorage(port);
 
     const settings = await store.getSettings();
     assert.equal(settings.roundingDirection, 'round');
+    assert.equal(settings.roundingStep, 'auto');
+    assert.equal(settings.conversionFeePercent, 0);
     assert.equal(settings.minimumAmount, 0);
     assert.equal(settings.throttleMs, 150);
     assert.equal(settings.targetCurrency, 'RUB');
@@ -280,6 +282,50 @@ describe('CurrencyExt.storage - Domain Boundary Matching & Per-Site Toggle', () 
       StorageModule.normalizeSettingsRecord({ dollarCurrency: 'none' }).assumeDollarIsUSD,
       false
     );
+
+    // Formatting guards: roundingStep, conversionFeePercent, separator allowlist, base-ui heal, conflict guard
+    assert.equal(
+      StorageModule.normalizeSettingsRecord({ roundingStep: '100' }).roundingStep,
+      '100'
+    );
+    assert.equal(StorageModule.normalizeSettingsRecord({ roundingStep: 10 }).roundingStep, '10');
+    assert.equal(
+      StorageModule.normalizeSettingsRecord({ roundingStep: '77' }).roundingStep,
+      'auto'
+    );
+    assert.equal(
+      StorageModule.normalizeSettingsRecord({ conversionFeePercent: 2.556 }).conversionFeePercent,
+      2.56
+    );
+    assert.equal(
+      StorageModule.normalizeSettingsRecord({ conversionFeePercent: 99 }).conversionFeePercent,
+      50
+    );
+    assert.equal(
+      StorageModule.normalizeSettingsRecord({ conversionFeePercent: -3 }).conversionFeePercent,
+      0
+    );
+    assert.equal(
+      StorageModule.normalizeSettingsRecord({ thousandSeparator: 'base-ui-_r_99_' })
+        .thousandSeparator,
+      ''
+    );
+    assert.equal(
+      StorageModule.normalizeSettingsRecord({ thousandSeparator: 'invalid' }).thousandSeparator,
+      ' '
+    );
+    const dotConflict = StorageModule.normalizeSettingsRecord({
+      thousandSeparator: '.',
+      decimalSeparator: '.'
+    });
+    assert.equal(dotConflict.thousandSeparator, '.');
+    assert.equal(dotConflict.decimalSeparator, ',');
+    const commaConflict = StorageModule.normalizeSettingsRecord({
+      thousandSeparator: ',',
+      decimalSeparator: ','
+    });
+    assert.equal(commaConflict.thousandSeparator, ',');
+    assert.equal(commaConflict.decimalSeparator, '.');
   });
 
   it('falls back safely to defaults when storage port throws', async () => {

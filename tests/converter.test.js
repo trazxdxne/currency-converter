@@ -287,8 +287,108 @@ describe('CurrencyExt.converter - Formatting, Rounding & Tooltips', () => {
     assert.equal(roundNearest.formatAmount(99.5), '100 ₽');
 
     const exact = smartRu.withPatch({ settings: { rounding: 'none', decimalSeparator: '.' } });
+    assert.equal(exact.formatAmount(12.3456), '12.3456 ₽');
     assert.equal(exact.formatAmount(12.34), '12.34 ₽');
+    assert.equal(exact.formatAmount(12.3), '12.3 ₽');
     assert.equal(exact.formatAmount(12), '12 ₽');
+    assert.equal(exact.formatAmount(10), '10 ₽');
+    assert.equal(exact.formatAmount(0), '0 ₽');
+
+    const twoDec = smartRu.withPatch({ settings: { rounding: '2', decimalSeparator: '.' } });
+    assert.equal(twoDec.formatAmount(1.1), '1.10 ₽');
+    assert.equal(twoDec.formatAmount(0.29), '0.29 ₽');
+    assert.equal(twoDec.formatAmount(1.005), '1.01 ₽');
+    assert.equal(twoDec.formatAmount(-0.0001), '0.00 ₽');
+  });
+
+  it('applies gentle auto rounding steps, explicit step cascade, compact direction rounding, conversion fees, and separator healing', () => {
+    const base = Converter.compile({
+      settings: {
+        targetCurrency: 'RUB',
+        rounding: '0',
+        roundingStep: 'auto',
+        roundingDirection: 'round',
+        thousandSeparator: ' ',
+        decimalSeparator: ',',
+        language: 'ru'
+      },
+      rates: MOCK_RATES
+    });
+    const up = base.withPatch({ settings: { roundingDirection: 'up' } });
+    const down = base.withPatch({ settings: { roundingDirection: 'down' } });
+
+    // Gentle auto ladder: <100 -> 1, 100..999 -> 10, 1000..9999 -> 50, 10000..99999 -> 100, >=100000 -> 1000
+    assert.equal(base.formatAmount(45.6), '46 ₽');
+    assert.equal(up.formatAmount(45.1), '46 ₽');
+    assert.equal(down.formatAmount(45.9), '45 ₽');
+    assert.equal(base.formatAmount(329.27), '330 ₽');
+    assert.equal(up.formatAmount(321), '330 ₽');
+    assert.equal(down.formatAmount(329), '320 ₽');
+    assert.equal(base.formatAmount(1234), '1 250 ₽');
+    assert.equal(up.formatAmount(1201), '1 250 ₽');
+    assert.equal(down.formatAmount(1249), '1 200 ₽');
+    assert.equal(base.formatAmount(12440), '12 400 ₽');
+    assert.equal(up.formatAmount(12401), '12 500 ₽');
+    assert.equal(down.formatAmount(12499), '12 400 ₽');
+    assert.equal(base.formatAmount(154320), '154 000 ₽');
+    assert.equal(up.formatAmount(154001), '155 000 ₽');
+    assert.equal(down.formatAmount(154999), '154 000 ₽');
+
+    // Explicit step cascade prevents small prices from collapsing to 0
+    const step100 = base.withPatch({ settings: { roundingStep: '100', roundingDirection: 'up' } });
+    const step100Down = base.withPatch({
+      settings: { roundingStep: '100', roundingDirection: 'down' }
+    });
+    assert.equal(step100.formatAmount(45), '50 ₽');
+    assert.equal(step100Down.formatAmount(45), '40 ₽');
+    assert.equal(step100.formatAmount(7.4), '8 ₽');
+    assert.equal(step100Down.formatAmount(7.4), '7 ₽');
+    assert.equal(step100.formatAmount(1201), '1 300 ₽');
+
+    // Compact mode obeys step + direction both below and above threshold
+    const smartUp = base.withPatch({
+      settings: { rounding: 'smart', roundingDirection: 'up', smartThreshold: 100000 }
+    });
+    const smartDown = base.withPatch({
+      settings: { rounding: 'smart', roundingDirection: 'down', smartThreshold: 100000 }
+    });
+    assert.equal(smartUp.formatAmount(154320), '155 тыс. ₽');
+    assert.equal(smartDown.formatAmount(154999), '154 тыс. ₽');
+    assert.equal(smartUp.formatAmount(1234), '1 250 ₽');
+    assert.equal(smartDown.formatAmount(1234), '1 200 ₽');
+    assert.equal(smartUp.formatAmount(1234567), '1,24 млн ₽');
+    assert.equal(smartDown.formatAmount(1234567), '1,23 млн ₽');
+
+    // Conversion fee applies before rounding and minimumAmount
+    const withFee = base.withPatch({
+      settings: { conversionFeePercent: 3, roundingStep: '1', minimumAmount: 92 }
+    });
+    const match = withFee.scanText('$1');
+    assert.equal(match.length, 1);
+    assert.equal(match[0].formatted, '93 ₽');
+    assert.equal(withFee.formatRateTooltip('$1', 'USD', 'RUB'), '$1 (92,70 ₽ · +3%)');
+    const evalFee = withFee.evaluate('$100', { ignoreEnabledFilter: true });
+    assert.equal(evalFee.ok, true);
+    assert.equal(evalFee.formatted, '9 270 ₽');
+
+    const withFracFee = base.withPatch({ settings: { conversionFeePercent: 2.5 } });
+    assert.equal(withFracFee.formatRateTooltip('$1', 'USD', 'RUB'), '$1 (92,25 ₽ · +2,5%)');
+
+    // Separator validation, base-ui healing, and conflict guard
+    const healed = base.withPatch({
+      settings: { thousandSeparator: 'base-ui-_r_99_', decimalSeparator: '.' }
+    });
+    assert.equal(healed.formatAmount(12345), '12300 ₽');
+    const healedExact = healed.withPatch({ settings: { roundingStep: '1' } });
+    assert.equal(healedExact.formatAmount(12345), '12345 ₽');
+    const conflict = base.withPatch({
+      settings: { thousandSeparator: '.', decimalSeparator: '.', rounding: '2' }
+    });
+    assert.equal(conflict.formatAmount(1234.56), '1.234,56 ₽');
+    const invalidSep = base.withPatch({
+      settings: { thousandSeparator: 'X', decimalSeparator: 'Y', rounding: '2', language: 'en' }
+    });
+    assert.equal(invalidSep.formatAmount(1234.56), '1,234.56 ₽');
   });
 
   it('formats tooltips for rates >= 1 (2 decimals) and < 1 (4 decimals)', () => {

@@ -8,6 +8,7 @@ export type DollarCurrency = 'USD' | 'CAD' | 'AUD' | 'NZD' | 'SGD' | 'HKD' | 'no
 export type DisplayMode = 'append' | 'replace';
 export type RoundingMode = 'smart' | '0' | '2' | 'none';
 export type RoundingDirection = 'round' | 'up' | 'down';
+export type RoundingStep = 'auto' | '1' | '10' | '100' | '1000';
 export type SmartStyle = 'classic' | 'slang';
 export type ThemeMode = 'system' | 'light' | 'dark';
 export type LanguageCode = 'ru' | 'en';
@@ -43,6 +44,8 @@ export interface ExtensionSettings {
   displayMode: DisplayMode;
   rounding: RoundingMode;
   roundingDirection: RoundingDirection;
+  roundingStep: RoundingStep;
+  conversionFeePercent: number;
   thousandSeparator: string;
   decimalSeparator: string;
   smartThreshold: number;
@@ -178,6 +181,7 @@ export interface CurrenciesApi {
   TARGET_CURRENCY_CODES: readonly string[];
   FALLBACK_RATES: Readonly<Record<string, number>>;
   CURRENCY_SYMBOLS: Readonly<Record<string, string>>;
+  DEFAULT_SYMBOL_MAP: Readonly<Record<string, string>>;
   normalizeCurrencyCode: (raw: unknown) => string | null;
   getSymbol: (code: string) => string;
   getCurrencyName: (code: string, lang?: string) => string;
