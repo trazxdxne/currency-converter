@@ -70,6 +70,102 @@ describe('CurrencyExt.converter - Number, Dash & Multiplier Scanning', () => {
     assert.equal(withCzk[0].amount, 99);
   });
 
+  it('consumes compatible dual-token symbol + ISO prices and disambiguates ambiguous symbols', () => {
+    /** @type {Array<[string, string, number]>} */
+    const cases = [
+      ['$19.99 USD', 'USD', 19.99],
+      ['US$19.99 USD', 'USD', 19.99],
+      ['€9.99 EUR', 'EUR', 9.99],
+      ['£15 GBP', 'GBP', 15],
+      ['C$20 CAD', 'CAD', 20],
+      ['¥1000 JPY', 'JPY', 1000]
+    ];
+    for (const [input, expectedFrom, expectedAmount] of cases) {
+      const res = engine.scanText(input);
+      assert.equal(res.length, 1, `Expected 1 match for "${input}"`);
+      assert.equal(res[0].text, input);
+      assert.equal(/** @type {any} */ (res[0]).end, input.length);
+      assert.equal(res[0].from, expectedFrom);
+      assert.equal(res[0].amount, expectedAmount);
+    }
+
+    const disambig = Converter.compile({
+      settings: { targetCurrency: 'RUB', dollarCurrency: 'USD', enabledCurrencies: null },
+      rates: MOCK_RATES
+    });
+    const cad = disambig.scanText('$9.99 CAD');
+    assert.equal(cad.length, 1);
+    assert.equal(cad[0].text, '$9.99 CAD');
+    assert.equal(cad[0].from, 'CAD');
+
+    const cny = disambig.scanText('¥100 CNY');
+    assert.equal(cny.length, 1);
+    assert.equal(cny[0].text, '¥100 CNY');
+    assert.equal(cny[0].from, 'CNY');
+
+    const cadDefault = Converter.compile({
+      settings: { targetCurrency: 'RUB', dollarCurrency: 'CAD', enabledCurrencies: null },
+      rates: MOCK_RATES
+    });
+    const usdFromCad = cadDefault.scanText('$9.99 USD');
+    assert.equal(usdFromCad.length, 1);
+    assert.equal(usdFromCad[0].text, '$9.99 USD');
+    assert.equal(usdFromCad[0].from, 'USD');
+
+    const noBareDollar = Converter.compile({
+      settings: { targetCurrency: 'RUB', dollarCurrency: 'none', enabledCurrencies: null },
+      rates: MOCK_RATES
+    });
+    const explicitSuffix = noBareDollar.scanText('$19.99 USD');
+    assert.equal(explicitSuffix.length, 1);
+    assert.equal(explicitSuffix[0].text, '$19.99 USD');
+    assert.equal(explicitSuffix[0].from, 'USD');
+    assert.equal(explicitSuffix[0].amount, 19.99);
+
+    const prefixedText = noBareDollar.scanText('Total: $19.99 USD');
+    assert.equal(prefixedText.length, 1);
+    assert.equal(prefixedText[0].text, '$19.99 USD');
+
+    const evalUsd = disambig.evaluate('$19.99 USD', { ignoreEnabledFilter: true });
+    assert.equal(evalUsd.ok, true);
+    assert.equal(evalUsd.from, 'USD');
+    const evalCad = disambig.evaluate('$9.99 CAD', { ignoreEnabledFilter: true });
+    assert.equal(evalCad.ok, true);
+    assert.equal(evalCad.from, 'CAD');
+  });
+
+  it('keeps adjacent distinct prices separate instead of merging incompatible tokens', () => {
+    const twoDollars = engine.scanText('$5 $10');
+    assert.equal(twoDollars.length, 2);
+    assert.equal(twoDollars[0].text, '$5');
+    assert.equal(twoDollars[1].text, '$10');
+
+    const diffSymbols = engine.scanText('$5 €10');
+    assert.equal(diffSymbols.length, 2);
+    assert.equal(diffSymbols[0].text, '$5');
+    assert.equal(diffSymbols[1].text, '€10');
+
+    const diffCode = engine.scanText('$5 EUR 10');
+    assert.equal(diffCode.length, 2);
+    assert.equal(diffCode[0].text, '$5');
+    assert.equal(diffCode[1].text, 'EUR 10');
+
+    const dualPair = engine.scanText('$5 USD $10 USD');
+    assert.equal(dualPair.length, 2);
+    assert.equal(dualPair[0].text, '$5 USD');
+    assert.equal(dualPair[1].text, '$10 USD');
+
+    const isoPair = engine.scanText('USD 5 USD 10');
+    assert.equal(isoPair.length, 2);
+    assert.equal(isoPair[0].text, 'USD 5');
+    assert.equal(isoPair[1].text, 'USD 10');
+
+    const gluedDigit = engine.scanText('$5 USD10');
+    assert.equal(gluedDigit.length, 2);
+    assert.equal(gluedDigit[0].text, '$5');
+    assert.equal(gluedDigit[1].text, 'USD10');
+  });
+
   it('scales numbers by English, Russian morphology, and slang multipliers', () => {
     /** @type {Array<[string, number]>} */
     const cases = [

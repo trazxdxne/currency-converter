@@ -43,6 +43,7 @@ const SHOP_HTML = `<!doctype html>
     <p id="amdValidItem">Yerevan transfer: 3900 AMD</p>
     <p id="amdCpuItem">Processor bundle: 500 AMD Ryzen 7 7800X3D</p>
     <div id="siblingItem"><span>$</span><span>60</span></div>
+    <div id="steamUsdItem" style="text-align:right">$19.99 USD</div>
     <button id="loadMoreBtn" type="button">Load flash deal</button>
     <div id="dynamicHost"></div>
   </main>
@@ -184,6 +185,28 @@ test.describe('Unpacked MV3 Extension E2E', () => {
     await expect(shopPage.locator('#eurDashItem .cur-conv-rub')).toContainText('50 000 ₽');
     await expect(shopPage.locator('#bynLowerItem .cur-conv-rub')).toContainText('330 ₽');
     await expect(shopPage.locator('#siblingItem .cur-conv-rub')).toContainText('5 400 ₽');
+    await expect(shopPage.locator('#steamUsdItem .cur-conv-rub')).toContainText('1 800 ₽');
+    await expect(shopPage.locator('#steamUsdItem .cur-conv-wrap')).toHaveAttribute(
+      'data-original-text',
+      '$19.99 USD'
+    );
+    await expect(shopPage.locator('#steamUsdItem')).toHaveText('$19.99 USD (1 800 ₽)');
+    await expect(shopPage.locator('#steamUsdItem .cur-conv-rub')).not.toHaveAttribute('title');
+
+    await shopPage.locator('#steamUsdItem .cur-conv-rub').hover();
+    const tooltip = shopPage.locator('#cur-conv-tooltip');
+    await expect(tooltip).toHaveAttribute('data-visible', 'true');
+    await expect(tooltip).toContainText('$19.99 USD');
+    const tipBox = await tooltip.boundingBox();
+    const viewport = shopPage.viewportSize();
+    expect(tipBox).not.toBeNull();
+    expect(viewport).not.toBeNull();
+    if (tipBox && viewport) {
+      expect(tipBox.x).toBeGreaterThanOrEqual(0);
+      expect(tipBox.x + tipBox.width).toBeLessThanOrEqual(viewport.width);
+    }
+    await shopPage.locator('#loadMoreBtn').hover();
+    await expect(tooltip).not.toHaveAttribute('data-visible', 'true');
 
     await expect(shopPage.locator('#bareDashItem .cur-conv-wrap')).toHaveCount(0);
     await expect(shopPage.locator('#amdValidItem .cur-conv-wrap')).toHaveCount(0);
@@ -316,5 +339,24 @@ test.describe('Unpacked MV3 Extension E2E', () => {
     await optionsPage.locator('#tab-rates').click();
     await optionsPage.locator('[data-fee-preset="5"]').click();
     await expect(shopPage.locator('#usdItem .cur-conv-rub')).toContainText('9450 ₽');
+
+    // Tab 1 General: Replace mode removes duplicate trailing USD and still shows custom tooltip
+    await optionsPage.locator('#tab-general').click();
+    await optionsPage.locator('label:has(#modeReplace)').click();
+    await expect(shopPage.locator('#steamUsdItem .cur-conv-wrap')).toHaveClass(/cur-conv-replace/);
+    await expect(shopPage.locator('#steamUsdItem .cur-conv-rub')).toHaveText('1900 ₽');
+    const visibleSteamText = await shopPage.locator('#steamUsdItem').evaluate((el) => {
+      const rub = el.querySelector('.cur-conv-rub');
+      return rub?.textContent || '';
+    });
+    expect(visibleSteamText).not.toContain('USD');
+    const trailingAfterWrap = await shopPage
+      .locator('#steamUsdItem .cur-conv-wrap')
+      .evaluate((el) => el.nextSibling?.textContent || '');
+    expect(trailingAfterWrap).toBe('');
+    await shopPage.bringToFront();
+    await shopPage.locator('#steamUsdItem .cur-conv-rub').hover();
+    await expect(tooltip).toHaveAttribute('data-visible', 'true');
+    await expect(tooltip).toContainText('$19.99 USD');
   });
 });

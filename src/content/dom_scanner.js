@@ -54,8 +54,45 @@
   ]);
   const WRAP_SELECTOR = '[data-cur-converted="true"]';
   const HIDDEN_SELECTOR = '[data-cur-sibling-hidden="true"]';
+  const TOOLTIP_ID = 'cur-conv-tooltip';
+  const TOOLTIP_ATTR = 'data-cur-tooltip';
+  const TOOLTIP_EL_ATTR = 'data-cur-tooltip-el';
+  const RUB_SELECTOR = '.cur-conv-rub[data-cur-tooltip]';
+  const ISO_CODE_RE = /^[A-Za-z]{2,5}$/;
+  const INLINE_TAGS = new Set([
+    'SPAN',
+    'B',
+    'STRONG',
+    'I',
+    'EM',
+    'SMALL',
+    'BIG',
+    'MARK',
+    'FONT',
+    'S',
+    'DEL',
+    'INS',
+    'U',
+    'A',
+    'ABBR',
+    'CITE',
+    'Q',
+    'SUB',
+    'TIME',
+    'DATA',
+    'BDI',
+    'BDO'
+  ]);
   const OBSERVE_OPTIONS = { childList: true, subtree: true, characterData: true };
   const BLANK = /[\s\u00A0\u202F]/g;
+
+  /** @param {any} el */
+  function isPluginElement(el) {
+    return (
+      el.getAttribute('data-cur-converted') === 'true' ||
+      el.getAttribute(TOOLTIP_EL_ATTR) === 'true'
+    );
+  }
 
   /** @param {any} node */
   function tagOf(node) {
@@ -78,7 +115,7 @@
   function isInsideExcluded(node) {
     for (let cur = node.nodeType === ELEMENT ? node : node.parentNode; cur; cur = cur.parentNode) {
       if (cur.nodeType !== ELEMENT) continue;
-      if (isExcludedElement(cur) || cur.getAttribute('data-cur-converted') === 'true') return true;
+      if (isExcludedElement(cur) || isPluginElement(cur)) return true;
     }
     return false;
   }
@@ -130,6 +167,147 @@
     return null;
   }
 
+  /**
+   * Nearest non-blank neighbour, climbing only through inline wrapper tags.
+   * @param {any} node @param {'previousSibling' | 'nextSibling'} prop
+   */
+  function adjacentInline(node, prop) {
+    let curr = node;
+    /** @type {any[]} */
+    const between = [];
+    for (let level = 0; curr && level <= 2; level++) {
+      for (let sib = curr[prop]; sib; sib = sib[prop]) {
+        if (!isBlank(sib)) return { node: sib, between };
+        between.push(sib);
+      }
+      const parent = curr.parentNode;
+      if (!parent || parent.nodeType !== ELEMENT || !INLINE_TAGS.has(tagOf(parent))) break;
+      if (isEditable(parent) || hasContentOnSide(curr, prop)) break;
+      curr = parent;
+    }
+    return null;
+  }
+
+  /** @param {any} target */
+  function resolveRubTarget(target) {
+    const el = target?.nodeType === ELEMENT ? target : target?.parentElement;
+    return el?.closest ? el.closest(RUB_SELECTOR) : null;
+  }
+
+  /** @param {any} document */
+  function createTooltipController(document) {
+    const view = document?.defaultView;
+    /** @type {any} */
+    let tip = null;
+    /** @type {any} */
+    let activeTarget = null;
+    let attached = false;
+
+    function ensureTip() {
+      if (tip?.parentNode) return tip;
+      const host = document.documentElement || document.body;
+      if (!host) return null;
+      tip = document.createElement('div');
+      tip.id = TOOLTIP_ID;
+      tip.className = 'cur-conv-tooltip';
+      tip.setAttribute(TOOLTIP_EL_ATTR, 'true');
+      tip.setAttribute('role', 'tooltip');
+      host.appendChild(tip);
+      return tip;
+    }
+
+    /** @param {any} target @param {any} el */
+    function position(target, el) {
+      const rect = target.getBoundingClientRect();
+      const tipRect = el.getBoundingClientRect();
+      const vw = document.documentElement?.clientWidth || view?.innerWidth || 0;
+      const vh = document.documentElement?.clientHeight || view?.innerHeight || 0;
+      const gap = 8;
+      const pad = 8;
+      const aboveTop = rect.top - tipRect.height - gap;
+      const belowTop = rect.bottom + gap;
+      let placement = 'top';
+      let top = aboveTop;
+      if (aboveTop < pad && belowTop + tipRect.height <= vh - pad) {
+        placement = 'bottom';
+        top = belowTop;
+      }
+      top = Math.min(Math.max(pad, top), Math.max(pad, vh - tipRect.height - pad));
+      const centered = rect.left + rect.width / 2 - tipRect.width / 2;
+      const left = Math.min(Math.max(pad, centered), Math.max(pad, vw - tipRect.width - pad));
+      el.style.left = `${Math.round(left)}px`;
+      el.style.top = `${Math.round(top)}px`;
+      el.setAttribute('data-placement', placement);
+    }
+
+    function hide() {
+      if (activeTarget) {
+        activeTarget.removeAttribute('aria-describedby');
+        activeTarget = null;
+      }
+      if (tip) tip.removeAttribute('data-visible');
+    }
+
+    /** @param {any} target */
+    function show(target) {
+      const text = target.getAttribute(TOOLTIP_ATTR);
+      if (!text) return;
+      const el = ensureTip();
+      if (!el) return;
+      if (activeTarget && activeTarget !== target) activeTarget.removeAttribute('aria-describedby');
+      activeTarget = target;
+      el.textContent = text;
+      position(target, el);
+      el.setAttribute('data-visible', 'true');
+      target.setAttribute('aria-describedby', TOOLTIP_ID);
+    }
+
+    /** @param {any} event */
+    function onMouseOver(event) {
+      const target = resolveRubTarget(event.target);
+      if (target && target !== activeTarget) show(target);
+    }
+
+    /** @param {any} event */
+    function onMouseOut(event) {
+      if (!activeTarget) return;
+      if (resolveRubTarget(event.relatedTarget) !== activeTarget) hide();
+    }
+
+    /** @param {any} event */
+    function onKeyDown(event) {
+      if (event.key === 'Escape') hide();
+    }
+
+    function attach() {
+      if (attached) return;
+      attached = true;
+      document.addEventListener('mouseover', onMouseOver, true);
+      document.addEventListener('mouseout', onMouseOut, true);
+      document.addEventListener('scroll', hide, { capture: true, passive: true });
+      document.addEventListener('keydown', onKeyDown, true);
+      view?.addEventListener('resize', hide, { passive: true });
+      view?.addEventListener('blur', hide, { passive: true });
+    }
+
+    function destroy() {
+      hide();
+      if (attached) {
+        attached = false;
+        document.removeEventListener('mouseover', onMouseOver, true);
+        document.removeEventListener('mouseout', onMouseOut, true);
+        document.removeEventListener('scroll', hide, true);
+        document.removeEventListener('keydown', onKeyDown, true);
+        view?.removeEventListener('resize', hide);
+        view?.removeEventListener('blur', hide);
+      }
+      tip?.remove();
+      tip = null;
+    }
+
+    return { attach, hide, destroy };
+  }
+
   /** @param {any} document */
   function defaultObserverFactory(document) {
     const View = document?.defaultView;
@@ -169,6 +347,7 @@
     /** @type {Set<any>} */
     let pending = new Set();
     let processed = new WeakMap();
+    const tooltip = createTooltipController(document);
 
     function observe() {
       if (observer && document.body) observer.observe(document.body, OBSERVE_OPTIONS);
@@ -228,6 +407,27 @@
       return null;
     }
 
+    /** @param {any} textNode @param {any} lastMatch @param {ReturnType<typeof siblingCurrency>} sibling */
+    function trailingDuplicateCurrency(textNode, lastMatch, sibling) {
+      if (lastMatch.source === 'table' || (lastMatch.source === 'sibling' && sibling?.ahead))
+        return null;
+      const hit = adjacentInline(textNode, 'nextSibling');
+      if (!hit) return null;
+      if (
+        hit.node.getAttribute?.('data-cur-sibling-hidden') === 'true' ||
+        hit.node.getAttribute?.('data-cur-converted') === 'true'
+      ) {
+        return null;
+      }
+      const txt = nodeText(hit.node);
+      if (!ISO_CODE_RE.test(txt)) return null;
+      const token = engine.resolveToken(txt);
+      if (!token || token.code !== lastMatch.from) return null;
+      const after = adjacentInline(hit.node, 'nextSibling');
+      if (after && /^\d/.test(nodeText(after.node))) return null;
+      return { hit, text: txt };
+    }
+
     /** @param {any} textNode */
     function processTextNode(textNode) {
       const value = textNode.nodeValue;
@@ -251,11 +451,27 @@
         }
       });
       if (!matches.length) return;
-      replaceWithWraps(textNode, value, matches, sibling);
+      const lastMatch = matches[matches.length - 1];
+      const trailing =
+        value.slice(lastMatch.end).trim() === ''
+          ? trailingDuplicateCurrency(textNode, lastMatch, sibling)
+          : null;
+      replaceWithWraps(textNode, value, matches, sibling, trailing);
     }
 
-    /** @param {any} match @param {ReturnType<typeof siblingCurrency>} sibling */
-    function buildWrap(match, sibling) {
+    /** @param {string} shown @param {string} trailingText */
+    function appendTrailingCode(shown, trailingText) {
+      const upperShown = shown.toUpperCase();
+      const upperTrail = trailingText.toUpperCase();
+      const alreadyEnds =
+        upperShown.endsWith(upperTrail) &&
+        (upperShown.length === upperTrail.length ||
+          !/[A-Z]/.test(upperShown[upperShown.length - upperTrail.length - 1]));
+      return alreadyEnds ? shown : `${shown} ${trailingText}`;
+    }
+
+    /** @param {any} match @param {ReturnType<typeof siblingCurrency>} sibling @param {string} [trailingText] */
+    function buildWrap(match, sibling, trailingText) {
       const wrap = document.createElement('span');
       wrap.className = 'cur-conv-wrap';
       wrap.setAttribute('data-cur-converted', 'true');
@@ -265,12 +481,13 @@
         const sym = sibling.token.symbol;
         shown = sibling.ahead ? `${shown} ${sym}` : `${sym} ${shown}`;
       }
+      if (trailingText) shown = appendTrailingCode(shown, trailingText);
       const orig = document.createElement('span');
       orig.className = 'cur-conv-orig';
       orig.textContent = match.text;
       const rub = document.createElement('span');
       rub.className = 'cur-conv-rub';
-      rub.setAttribute('title', engine.formatRateTooltip(shown, match.from, match.to));
+      rub.setAttribute(TOOLTIP_ATTR, engine.formatRateTooltip(shown, match.from, match.to));
       if (engine.settings.displayMode === 'replace') {
         wrap.classList.add('cur-conv-replace');
         orig.style.display = 'none';
@@ -282,21 +499,32 @@
       return wrap;
     }
 
-    /** @param {any} textNode @param {string} value @param {any[]} matches @param {ReturnType<typeof siblingCurrency>} sibling */
-    function replaceWithWraps(textNode, value, matches, sibling) {
+    /**
+     * @param {any} textNode @param {string} value @param {any[]} matches
+     * @param {ReturnType<typeof siblingCurrency>} sibling
+     * @param {ReturnType<typeof trailingDuplicateCurrency>} trailing
+     */
+    function replaceWithWraps(textNode, value, matches, sibling, trailing) {
       const fragment = document.createDocumentFragment();
+      const replaceMode = engine.settings.displayMode === 'replace';
       let last = 0;
-      for (const match of matches) {
+      for (let i = 0; i < matches.length; i++) {
+        const match = matches[i];
         if (match.start > last)
           fragment.append(document.createTextNode(value.slice(last, match.start)));
-        fragment.append(buildWrap(match, sibling));
+        const trailingText =
+          replaceMode && trailing && i === matches.length - 1 ? trailing.text : undefined;
+        fragment.append(buildWrap(match, sibling, trailingText));
         last = match.end;
       }
       if (last < value.length) fragment.append(document.createTextNode(value.slice(last)));
       textNode.parentNode.replaceChild(fragment, textNode);
       const usesSibling = matches.some((/** @type {any} */ m) => m.source === 'sibling');
-      if (usesSibling && sibling && engine.settings.displayMode === 'replace') {
+      if (usesSibling && sibling && replaceMode) {
         for (const n of [sibling.node, ...sibling.between]) hideSibling(n);
+      }
+      if (trailing && replaceMode) {
+        for (const n of [trailing.hit.node, ...trailing.hit.between]) hideSibling(n);
       }
     }
 
@@ -328,8 +556,7 @@
         if (node.nodeType === TEXT) {
           processTextNode(node);
         } else if (node.nodeType === ELEMENT) {
-          if (isExcludedElement(node) || node.getAttribute('data-cur-converted') === 'true')
-            continue;
+          if (isExcludedElement(node) || isPluginElement(node)) continue;
           const kids = node.childNodes;
           for (let i = kids.length - 1; i >= 0; i--) stack.push(kids[i]);
         }
@@ -342,6 +569,7 @@
     }
 
     function revert() {
+      tooltip.hide();
       /** @type {Set<any>} */
       const parents = new Set();
       paused(() => {
@@ -421,6 +649,7 @@
       running = true;
       processed = new WeakMap();
       observer = observerFactory ? observerFactory(onMutations) : null;
+      tooltip.attach();
       scan();
     }
 
@@ -430,6 +659,7 @@
       pending = new Set();
       fullRescan = false;
       if (observer) observer.disconnect();
+      tooltip.destroy();
       revert();
       observer = null;
     }

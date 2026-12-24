@@ -427,6 +427,25 @@
       );
     }
 
+    const ISO_CODE_RE = /^[A-Za-z]{2,5}$/;
+    const DOLLAR_CODE_SET = new Set(['USD', 'CAD', 'AUD', 'NZD', 'SGD', 'HKD']);
+    const YEN_YUAN_SET = new Set(['JPY', 'CNY']);
+    const LEADING_DOLLAR_RE = /(?:^|[^a-zA-Z\u0400-\u04FF])(\$[ \u00A0\u202F\t]*)$/;
+
+    /**
+     * True when a symbol prefix and alphabetic ISO suffix describe the same price.
+     * @param {string} prefix @param {string} suffix @param {Map<string, string>} map @param {string} rest
+     */
+    function isCompatibleDualToken(prefix, suffix, map, rest) {
+      if (!ISO_CODE_RE.test(suffix) || ISO_CODE_RE.test(prefix) || /^\d/.test(rest)) return false;
+      const prefixCode = map.get(prefix.toLowerCase());
+      const suffixCode = map.get(suffix.toLowerCase());
+      if (!prefixCode || !suffixCode) return false;
+      if (prefixCode === suffixCode) return true;
+      if (prefix === '$' && DOLLAR_CODE_SET.has(suffixCode)) return true;
+      return prefix === '¥' && YEN_YUAN_SET.has(suffixCode);
+    }
+
     /** @param {Map<string, string>} map */
     function buildMatcher(map) {
       const tokens = [...map.keys()].sort((a, b) => b.length - a.length);
@@ -441,7 +460,7 @@
      *   token: string | null }} Candidate
      */
 
-    /** @param {string} text @param {{ source: string }} matcher @returns {Candidate[]} */
+    /** @param {string} text @param {{ source: string, map: Map<string, string> }} matcher @returns {Candidate[]} */
     function collectCandidates(text, matcher) {
       const regex = new RegExp(matcher.source, 'gi');
       /** @type {Candidate[]} */
@@ -451,20 +470,34 @@
           regex.lastIndex++;
           continue;
         }
+        let start = m.index;
         let end = m.index + m[0].length;
         let suffix = m[4] || '';
+        let token = (m[1] || suffix).trim() || null;
         if (m[1] && suffix) {
-          // The trailing token belongs to the next number, not to this one.
-          end -= suffix.length;
-          regex.lastIndex = end;
-          suffix = '';
+          if (isCompatibleDualToken(m[1].trim(), suffix.trim(), matcher.map, text.slice(end))) {
+            token = suffix.trim();
+          } else {
+            // The trailing token belongs to the next number, not to this one.
+            end -= suffix.length;
+            regex.lastIndex = end;
+            suffix = '';
+            token = m[1].trim();
+          }
+        } else if (!m[1] && suffix) {
+          const suffixCode = matcher.map.get(suffix.trim().toLowerCase()) || '';
+          const leading =
+            ISO_CODE_RE.test(suffix.trim()) && DOLLAR_CODE_SET.has(suffixCode)
+              ? LEADING_DOLLAR_RE.exec(text.slice(0, start))
+              : null;
+          if (leading) start -= leading[1].length;
         }
         out.push({
-          start: m.index,
+          start,
           end,
           numberText: m[2],
           multiplier: (m[3] || '').trim(),
-          token: (m[1] || suffix).trim() || null
+          token
         });
       }
       return out;
