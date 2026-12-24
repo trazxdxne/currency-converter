@@ -467,6 +467,10 @@ async function main() {
     await optionsPage.waitForTimeout(350);
     await saveFrames(optionsPage, framesDir, counter, 16); // 1.6s
 
+    await optionsPage.locator('#tab-sites').click();
+    await optionsPage.waitForTimeout(350);
+    await saveFrames(optionsPage, framesDir, counter, 16); // 1.6s
+
     await optionsPage.locator('#tab-rates').click();
     await optionsPage.waitForTimeout(350);
     await saveFrames(optionsPage, framesDir, counter, 18); // 1.8s
