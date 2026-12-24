@@ -1,6 +1,6 @@
 {
   "name": "currency-converter",
-  "version": "26.1224.12",
+  "version": "26.1224.201",
   "description": "Chromium browser extension that converts foreign currency amounts on web pages",
   "private": true,
   "scripts": {
