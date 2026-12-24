@@ -11,6 +11,10 @@
 
 Chromium Manifest V3 extension that detects foreign currency prices on web pages and converts them into your chosen currency, defaulting to `RUB`.
 
+<p align="center">
+  <img src="assets/demo.gif" alt="Currency Converter demo" width="100%">
+</p>
+
 > Requires only `storage`, `alarms`, and `activeTab`, with no `tabs` permission. Default network access is limited to four open rate providers, fonts are bundled locally, and API keys stay in `chrome.storage.local` without syncing.
 
 ## Features
