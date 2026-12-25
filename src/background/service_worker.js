@@ -1,59 +1,68 @@
 // @ts-check
-/** Service worker entry: wires Chrome events to CurrencyExt.rateService. */
-importScripts(
-  '../shared/currencies.js',
-  '../shared/providers.js',
-  '../shared/storage.js',
-  'rate_service.js',
-  'command_handler.js'
-);
+/** Background entry: wires browser/chrome events to CurrencyExt.rateService. */
+if (typeof importScripts === 'function') {
+  importScripts(
+    '../shared/currencies.js',
+    '../shared/providers.js',
+    '../shared/storage.js',
+    'rate_service.js',
+    'command_handler.js'
+  );
+}
 
+const extApi = /** @type {any} */ (globalThis).browser ?? /** @type {any} */ (globalThis).chrome;
 const swExt = /** @type {any} */ (globalThis).CurrencyExt;
 const service = swExt.rateService.create({
   fetch: (/** @type {string} */ url, /** @type {RequestInit | undefined} */ init) =>
     fetch(url, init),
   storage: swExt.storage,
-  alarms: chrome.alarms,
+  alarms: extApi.alarms,
   providers: swExt.providers,
-  permissions: chrome.permissions,
+  permissions: extApi.permissions,
   logger: console
 });
 const commands = swExt.commandHandler.create({
   storage: swExt.storage,
-  tabs: chrome.tabs,
+  tabs: extApi.tabs,
   logger: console
 });
 
-chrome.runtime.onInstalled.addListener(() => {
+extApi.runtime.onInstalled.addListener(() => {
   service.onInstalled().catch((/** @type {unknown} */ error) => {
     console.warn('onInstalled failed', error);
   });
 });
 
-chrome.runtime.onStartup.addListener(() => {
+extApi.runtime.onStartup.addListener(() => {
   swExt.storage
     .getSettings()
     .then((/** @type {any} */ settings) => service.setupAlarm(settings.refreshInterval))
     .catch((/** @type {unknown} */ error) => console.warn('onStartup failed', error));
 });
 
-chrome.alarms.onAlarm.addListener((alarm) => {
+extApi.alarms.onAlarm.addListener((/** @type {any} */ alarm) => {
   Promise.resolve(service.onAlarm(alarm)).catch((/** @type {unknown} */ error) =>
     console.warn('alarm failed', error)
   );
 });
 
-chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
-  const pending = service.handleMessage(request);
-  if (!pending) return false;
-  pending.then(sendResponse).catch((/** @type {unknown} */ error) => {
-    console.warn('message failed', error);
-    sendResponse({ success: false });
-  });
-  return true;
-});
+extApi.runtime.onMessage.addListener(
+  (
+    /** @type {any} */ request,
+    /** @type {any} */ _sender,
+    /** @type {(response: any) => void} */ sendResponse
+  ) => {
+    const pending = service.handleMessage(request);
+    if (!pending) return false;
+    pending.then(sendResponse).catch((/** @type {unknown} */ error) => {
+      console.warn('message failed', error);
+      sendResponse({ success: false });
+    });
+    return true;
+  }
+);
 
-chrome.commands?.onCommand?.addListener((command, tab) => {
+extApi.commands?.onCommand?.addListener((/** @type {string} */ command, /** @type {any} */ tab) => {
   commands.handleCommand(command, tab).catch((/** @type {unknown} */ error) => {
     console.warn('command failed', error);
   });

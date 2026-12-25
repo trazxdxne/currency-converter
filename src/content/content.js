@@ -34,7 +34,7 @@
   /** @param {unknown} error */
   function handleFailure(error) {
     const message = error instanceof Error ? error.message : String(error);
-    if (message.includes('Extension context invalidated')) {
+    if (message.includes('Extension context invalidated') || message.includes('context unloaded')) {
       dead = true;
       unsubscribe();
       teardown();
@@ -108,12 +108,19 @@
   window.addEventListener('yt-navigate-finish', requestRescan);
   window.addEventListener('popstate', requestRescan);
 
-  chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
-    if (request && request.action === 'getPageDomain') {
-      sendResponse({ domain: storage.normalizeDomain(window.location.hostname) || '' });
+  const extApi = /** @type {any} */ (globalThis).browser ?? /** @type {any} */ (globalThis).chrome;
+  extApi?.runtime?.onMessage?.addListener(
+    (
+      /** @type {any} */ request,
+      /** @type {any} */ _sender,
+      /** @type {(response: any) => void} */ sendResponse
+    ) => {
+      if (request && request.action === 'getPageDomain') {
+        sendResponse({ domain: storage.normalizeDomain(window.location.hostname) || '' });
+      }
+      return false;
     }
-    return false;
-  });
+  );
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', init, { once: true });

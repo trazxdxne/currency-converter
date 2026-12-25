@@ -13,6 +13,7 @@ import {
   getChromeRuntime,
   getChromeTabs,
   getCurrencyExt,
+  isFirefoxRuntime,
   loadCommandShortcuts,
   type PermissionsPort,
   type RatesRecord,
@@ -186,9 +187,20 @@ export function OptionsApp({
     };
   }, [commands]);
 
+  const isFirefox = isFirefoxRuntime(runtime);
+  const canOpenShortcuts =
+    typeof commands?.openShortcutSettings === 'function' ||
+    (!isFirefox && typeof tabs?.create === 'function');
+
   const handleOpenShortcuts = useCallback(() => {
-    void Promise.resolve(tabs?.create?.({ url: 'chrome://extensions/shortcuts' })).catch(() => {});
-  }, [tabs]);
+    if (typeof commands?.openShortcutSettings === 'function') {
+      void Promise.resolve(commands.openShortcutSettings()).catch(() => {});
+      return;
+    }
+    if (!isFirefox && typeof tabs?.create === 'function') {
+      void Promise.resolve(tabs.create({ url: 'chrome://extensions/shortcuts' })).catch(() => {});
+    }
+  }, [commands, isFirefox, tabs]);
 
   const engine = useMemo(
     () => converter.compile({ settings, rates: ratesData.rates }),
@@ -627,7 +639,7 @@ export function OptionsApp({
                   i18n={i18n}
                   backupStatus={backupStatus}
                   shortcuts={shortcuts}
-                  onOpenShortcuts={tabs?.create ? handleOpenShortcuts : undefined}
+                  onOpenShortcuts={canOpenShortcuts ? handleOpenShortcuts : undefined}
                   onPatch={handlePatch}
                   onExportSettings={handleExportSettings}
                   onImportSettings={handleImportSettings}

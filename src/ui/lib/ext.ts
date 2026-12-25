@@ -166,6 +166,7 @@ export interface CommandInfo {
 
 export interface CommandsPort {
   getAll?: () => Promise<CommandInfo[]>;
+  openShortcutSettings?: () => Promise<void>;
 }
 
 export interface TabsPort {
@@ -173,15 +174,15 @@ export interface TabsPort {
   query?: (queryInfo: { active: boolean; currentWindow: boolean }) => Promise<chrome.tabs.Tab[]>;
   sendMessage?: (
     tabId: number,
-    message: Record<string, unknown>,
-    callback: (response?: { domain?: string } | null) => void
-  ) => void;
+    message: Record<string, unknown>
+  ) => Promise<{ domain?: string } | undefined> | undefined;
 }
 
 export interface RuntimePort {
   lastError?: { message?: string } | null;
   getManifest?: () => { version?: string };
-  openOptionsPage?: () => void;
+  getURL?: (path: string) => string;
+  openOptionsPage?: () => Promise<void> | undefined;
   sendMessage?: (
     message: Record<string, unknown>,
     callback?: (response?: Record<string, unknown>) => void
@@ -299,7 +300,7 @@ export function getCurrencyExt(): CurrencyExtNamespace {
 
 export async function resolveActiveSite(
   tabs: TabsPort | null | undefined,
-  runtime: RuntimePort | null | undefined,
+  _runtime: RuntimePort | null | undefined,
   storage: StorageApi
 ): Promise<ActiveSiteState> {
   if (!tabs || typeof tabs.query !== 'function') {
@@ -316,17 +317,7 @@ export async function resolveActiveSite(
     }
 
     if (typeof tab.id === 'number' && typeof tabs.sendMessage === 'function') {
-      const tabId = tab.id;
-      const sendMsg = tabs.sendMessage;
-      const reply = await new Promise<{ domain?: string } | null>((resolve) => {
-        sendMsg(tabId, { action: 'getPageDomain' }, (resp) => {
-          if (runtime?.lastError) {
-            resolve(null);
-            return;
-          }
-          resolve(resp || null);
-        });
-      });
+      const reply = await Promise.resolve(tabs.sendMessage(tab.id, { action: 'getPageDomain' }));
       const domain = reply?.domain ? storage.normalizeDomain(reply.domain) : null;
       if (domain) return { kind: 'web', domain };
     }
@@ -345,20 +336,85 @@ export async function sendRuntimePromise(
   return result ?? undefined;
 }
 
+const runtimeCache = new WeakMap<object, RuntimePort>();
+const tabsCache = new WeakMap<object, TabsPort>();
+const commandsCache = new WeakMap<object, CommandsPort>();
+const permissionsCache = new WeakMap<object, PermissionsPort>();
+
+function getExtensionApi(): typeof chrome | null {
+  const g = globalThis as unknown as { browser?: typeof chrome; chrome?: typeof chrome };
+  return g.browser ?? g.chrome ?? null;
+}
+
+export function isFirefoxRuntime(runtime?: RuntimePort | null): boolean {
+  return Boolean(runtime?.getURL?.('').startsWith('moz-extension://'));
+}
+
 export function getChromeRuntime(): RuntimePort | null {
-  return typeof chrome !== 'undefined' && chrome.runtime
-    ? (chrome.runtime as unknown as RuntimePort)
-    : null;
+  const rt = getExtensionApi()?.runtime;
+  if (!rt) return null;
+  const cached = runtimeCache.get(rt);
+  if (cached) return cached;
+  const port: RuntimePort = {
+    get lastError() {
+      return rt.lastError ?? null;
+    },
+    getManifest: () => rt.getManifest(),
+    getURL: (path: string) => rt.getURL(path),
+    openOptionsPage:
+      typeof rt.openOptionsPage === 'function'
+        ? () => Promise.resolve(rt.openOptionsPage())
+        : undefined,
+    sendMessage: (message: Record<string, unknown>) =>
+      Promise.resolve(rt.sendMessage(message) as Promise<Record<string, unknown> | undefined>)
+  };
+  runtimeCache.set(rt, port);
+  return port;
 }
 
 export function getChromeTabs(): TabsPort | null {
-  return typeof chrome !== 'undefined' && chrome.tabs ? (chrome.tabs as unknown as TabsPort) : null;
+  const tabsApi = getExtensionApi()?.tabs;
+  if (!tabsApi) return null;
+  const cached = tabsCache.get(tabsApi);
+  if (cached) return cached;
+  const port: TabsPort = {
+    create:
+      typeof tabsApi.create === 'function'
+        ? (props: { url: string }) => Promise.resolve(tabsApi.create(props))
+        : undefined,
+    query:
+      typeof tabsApi.query === 'function'
+        ? (queryInfo: { active: boolean; currentWindow: boolean }) =>
+            Promise.resolve(tabsApi.query(queryInfo))
+        : undefined,
+    sendMessage:
+      typeof tabsApi.sendMessage === 'function'
+        ? (tabId: number, message: Record<string, unknown>) =>
+            Promise.resolve(
+              tabsApi.sendMessage(tabId, message) as Promise<{ domain?: string } | undefined>
+            )
+        : undefined
+  };
+  tabsCache.set(tabsApi, port);
+  return port;
 }
 
 export function getChromeCommands(): CommandsPort | null {
-  return typeof chrome !== 'undefined' && chrome.commands
-    ? (chrome.commands as unknown as CommandsPort)
-    : null;
+  const cmds = getExtensionApi()?.commands as
+    | (typeof chrome.commands & { openShortcutSettings?: () => Promise<void> })
+    | undefined;
+  if (!cmds) return null;
+  const cached = commandsCache.get(cmds);
+  if (cached) return cached;
+  const port: CommandsPort = {
+    getAll: typeof cmds.getAll === 'function' ? () => Promise.resolve(cmds.getAll()) : undefined,
+    openShortcutSettings:
+      typeof cmds.openShortcutSettings === 'function'
+        ? () => Promise.resolve(cmds.openShortcutSettings?.())
+        : undefined
+  };
+  commandsCache.set(cmds, port);
+  return port;
 }
 
 export async function loadCommandShortcuts(
@@ -381,9 +437,17 @@ export async function loadCommandShortcuts(
 }
 
 export function getChromePermissions(): PermissionsPort | null {
-  return typeof chrome !== 'undefined' && chrome.permissions
-    ? (chrome.permissions as unknown as PermissionsPort)
-    : null;
+  const perms = getExtensionApi()?.permissions;
+  if (!perms) return null;
+  const cached = permissionsCache.get(perms);
+  if (cached) return cached;
+  const port: PermissionsPort = {
+    request: (query: { origins: string[] }) => Promise.resolve(perms.request(query)),
+    contains: (query: { origins: string[] }) => Promise.resolve(perms.contains(query)),
+    remove: (query: { origins: string[] }) => Promise.resolve(perms.remove(query))
+  };
+  permissionsCache.set(perms, port);
+  return port;
 }
 
 export function getBrowserClipboard(): ClipboardPort | null {

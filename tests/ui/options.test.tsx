@@ -577,4 +577,70 @@ describe('OptionsApp (5-Tab SmoothUI UX)', () => {
       expect(saved.manualRates).toEqual({});
     });
   });
+
+  it('uses commands.openShortcutSettings on Firefox and hides the button when unavailable', async () => {
+    const user = userEvent.setup();
+    const { adapter: storage } = createMemoryStorage({ language: 'en' });
+    let openedShortcutSettings = 0;
+    const openedUrls: string[] = [];
+
+    const fxRuntime: RuntimePort = {
+      getManifest: () => ({ version: '3.0.0' }),
+      getURL: (p) => `moz-extension://abc/${p}`,
+      sendMessage: async () => ({ success: true })
+    };
+    const tabs: TabsPort = {
+      async create(props) {
+        openedUrls.push(props.url);
+      }
+    };
+    const fxCommandsWithApi: CommandsPort = {
+      getAll: async () => [{ name: 'toggle-site', shortcut: 'Alt+Shift+C' }],
+      openShortcutSettings: async () => {
+        openedShortcutSettings += 1;
+      }
+    };
+
+    const withApi = render(
+      <MotionConfig reducedMotion="always">
+        <TooltipProvider>
+          <OptionsApp
+            storage={storage}
+            runtime={fxRuntime}
+            commands={fxCommandsWithApi}
+            tabs={tabs}
+            saveDebounceMs={10}
+          />
+        </TooltipProvider>
+      </MotionConfig>
+    );
+    await waitFor(() => {
+      expect(withApi.container.querySelector('#openShortcutsBtn')).toBeInTheDocument();
+    });
+    await user.click(withApi.container.querySelector('#openShortcutsBtn') as HTMLButtonElement);
+    expect(openedShortcutSettings).toBe(1);
+    expect(openedUrls).toEqual([]);
+    withApi.unmount();
+
+    const fxCommandsWithoutApi: CommandsPort = {
+      getAll: async () => [{ name: 'toggle-site', shortcut: 'Alt+Shift+C' }]
+    };
+    const withoutApi = render(
+      <MotionConfig reducedMotion="always">
+        <TooltipProvider>
+          <OptionsApp
+            storage={storage}
+            runtime={fxRuntime}
+            commands={fxCommandsWithoutApi}
+            tabs={tabs}
+            saveDebounceMs={10}
+          />
+        </TooltipProvider>
+      </MotionConfig>
+    );
+    await waitFor(() => {
+      expect(withoutApi.container.querySelector('#shortcutsCard')).toBeInTheDocument();
+    });
+    expect(withoutApi.container.querySelector('#openShortcutsBtn')).not.toBeInTheDocument();
+  });
 });

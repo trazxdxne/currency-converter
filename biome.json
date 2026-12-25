@@ -4,6 +4,8 @@
 		"includes": [
 			"**",
 			"!**/dist",
+			"!**/dist-firefox",
+			"!**/dist-packages",
 			"!**/coverage",
 			"!**/src/components/smoothui",
 			"!**/src/ui/styles/globals.css"

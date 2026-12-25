@@ -48,6 +48,9 @@ jobs:
       - name: Build extension
         run: npm run build
 
+      - name: Lint Firefox extension
+        run: npm run lint:firefox
+
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
 

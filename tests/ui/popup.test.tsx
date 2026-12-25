@@ -75,26 +75,19 @@ function renderPopup({
   manifestVersion = '3.0.0'
 } = {}) {
   const { adapter: storage, state } = createMemoryStorage(sync, local);
-  const openOptionsPage = vi.fn();
-  let lastError: { message?: string } | null = null;
+  const openOptionsPage = vi.fn(async () => {});
 
   const runtime: RuntimePort = {
-    get lastError() {
-      return lastError;
-    },
     getManifest: () => ({ version: manifestVersion }),
     openOptionsPage,
-    sendMessage(msg, cb) {
+    sendMessage(msg) {
       if (msg.action === 'refreshRates') {
         if (refreshResponse instanceof Error) {
-          lastError = { message: refreshResponse.message };
-          cb?.(undefined);
-          lastError = null;
-        } else {
-          cb?.(refreshResponse);
+          return Promise.reject(refreshResponse);
         }
+        return Promise.resolve(refreshResponse);
       }
-      return undefined;
+      return Promise.resolve(undefined);
     }
   };
 
@@ -102,16 +95,14 @@ function renderPopup({
     async query() {
       return activeTabs;
     },
-    sendMessage(_tabId, msg, cb) {
+    sendMessage(_tabId, msg) {
       if (msg.action === 'getPageDomain') {
         if (!pageDomainReply) {
-          lastError = { message: 'No receiving end' };
-          cb(null);
-          lastError = null;
-        } else {
-          cb({ domain: pageDomainReply });
+          return Promise.reject(new Error('No receiving end'));
         }
+        return Promise.resolve({ domain: pageDomainReply });
       }
+      return Promise.resolve(undefined);
     }
   };
 
@@ -393,5 +384,41 @@ describe('PopupApp (SmoothUI UX)', () => {
       expect(saved.allowedSites).toEqual(['shop.example.com']);
     });
     expect(ctx.container.querySelector('#currentSiteBadge')?.textContent).toContain('Active');
+  });
+
+  it('treats Firefox system and moz-extension tabs as unavailable and handles rejected refreshRates promises', async () => {
+    const user = userEvent.setup();
+    const aboutCtx = renderPopup({
+      sync: { language: 'en' },
+      activeTabs: [{ id: 1, url: 'about:addons' } as chrome.tabs.Tab],
+      refreshResponse: new Error('Receiving end does not exist')
+    });
+
+    await waitFor(() => {
+      expect(aboutCtx.container.querySelector('#currentSiteHint')?.textContent).toMatch(
+        /unavailable/i
+      );
+    });
+    expect(aboutCtx.container.querySelector('#toggleSiteBtn')).not.toBeInTheDocument();
+
+    await user.click(aboutCtx.container.querySelector('#refreshBtn') as HTMLButtonElement);
+    await waitFor(() => {
+      expect(aboutCtx.container.querySelector('#syncStatusDot')?.getAttribute('data-status')).toBe(
+        'busy'
+      );
+    });
+    aboutCtx.unmount();
+
+    const mozExtCtx = renderPopup({
+      sync: { language: 'en' },
+      activeTabs: [
+        { id: 2, url: 'moz-extension://1234/src/options/options.html' } as chrome.tabs.Tab
+      ]
+    });
+    await waitFor(() => {
+      expect(mozExtCtx.container.querySelector('#currentSiteHint')?.textContent).toMatch(
+        /unavailable/i
+      );
+    });
   });
 });

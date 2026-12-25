@@ -3,19 +3,19 @@
 [![GitHub Release](https://img.shields.io/github/v/release/trazxdxne/currency-converter?style=flat-square&color=10b981)](https://github.com/trazxdxne/currency-converter/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 [![Manifest V3](https://img.shields.io/badge/Manifest-V3-059669?style=flat-square)](manifest.json)
-[![Platform](https://img.shields.io/badge/Browser-Chromium-lightgrey?style=flat-square)](https://github.com/trazxdxne/currency-converter/releases)
+[![Platform](https://img.shields.io/badge/Browser-Chromium%20%7C%20Firefox-lightgrey?style=flat-square)](https://github.com/trazxdxne/currency-converter/releases)
 
 <p align="center">
   <kbd><b>Русский</b></kbd>&nbsp;•&nbsp;<a href="README.en.md"><kbd>English</kbd></a>
 </p>
 
-Расширение Manifest V3 для браузеров на базе Chromium. Автоматически находит цены в иностранной валюте на веб-страницах и переводит их в выбранную валюту, по умолчанию в `RUB`.
+Расширение Manifest V3 для браузеров на базе Chromium и Firefox. Автоматически находит цены в иностранной валюте на веб-страницах и переводит их в выбранную валюту, по умолчанию в `RUB`.
 
 <p align="center">
   <img src="assets/demo.gif" alt="Currency Converter demo" width="100%">
 </p>
 
-> Только права `storage`, `alarms` и `activeTab`, без доступа к списку вкладок. Сетевые запросы по умолчанию идут только на четыре открытых источника курсов, шрифты встроены в пакет, а API-ключи хранятся локально в `chrome.storage.local` и не синхронизируются.
+> Только права `storage`, `alarms` и `activeTab`, без доступа к списку вкладок. Сетевые запросы по умолчанию идут только на четыре открытых источника курсов, шрифты встроены в пакет, а API-ключи хранятся локально в `storage.local` и не синхронизируются.
 
 ## Возможности
 
@@ -27,22 +27,27 @@
 
 ## Установка
 
-Подходит любой браузер на базе Chromium: Chrome, Edge, Brave, Vivaldi, Opera, Arc или Яндекс Браузер.
+Подходит любой браузер на базе Chromium — Chrome, Edge, Brave, Vivaldi, Opera, Arc или Яндекс Браузер — а также Firefox 142 и новее.
 
-**Из релиза:**
-1. Скачайте последний архив `currency-converter-*.zip` со страницы [Releases](https://github.com/trazxdxne/currency-converter/releases/latest) и распакуйте его.
+**Chromium из релиза:**
+1. Скачайте последний архив `currency-converter-chromium-*.zip` со страницы [Releases](https://github.com/trazxdxne/currency-converter/releases/latest) и распакуйте его.
 2. Откройте `chrome://extensions`, `edge://extensions` или `brave://extensions`.
 3. Включите **Режим разработчика** и нажмите **Загрузить распакованное расширение**.
 4. Выберите папку с файлом `manifest.json`.
+
+**Firefox из релиза:**
+1. Скачайте последний пакет `currency-converter-firefox-*.xpi` со страницы [Releases](https://github.com/trazxdxne/currency-converter/releases/latest).
+2. Для временной установки в обычном Firefox откройте `about:debugging#/runtime/this-firefox`, нажмите **Загрузить временное дополнение** и выберите скачанный файл `.xpi` или `dist-firefox/manifest.json` после сборки.
+3. Пакет `.xpi` не подписан AMO; в Firefox Developer Edition, Nightly, Waterfox и LibreWolf его можно установить постоянно с отключенной проверкой подписи `xpinstall.signatures.required`.
 
 **Из исходников:**
 ```bash
 git clone https://github.com/trazxdxne/currency-converter.git
 cd currency-converter
 npm install
-npm run build   # собирает расширение в dist/
+npm run build   # собирает dist/, dist-firefox/ и архивы в dist-packages/
 ```
-Затем загрузите папку `dist/` как распакованное расширение.
+Загрузите папку `dist/` в браузер на базе Chromium, файл `dist-firefox/manifest.json` в Firefox или готовые архивы `.zip` и `.xpi` из `dist-packages/`.
 
 ## Источники курсов
 
@@ -72,7 +77,8 @@ npm run build   # собирает расширение в dist/
 
 ```bash
 npm install
-npm run build          # сборка интерфейса и пакета в dist/
+npm run build          # сборка dist/, dist-firefox/ и архивов в dist-packages/
+npm run lint:firefox   # проверка пакета Firefox .xpi через addons-linter
 npm test               # модульные и DOM-тесты ядра на node:test и jsdom
 npm run test:coverage  # пороги покрытия: 85% lines и functions, 80% branches
 npm run test:ui        # компонентные тесты интерфейса на Vitest и RTL

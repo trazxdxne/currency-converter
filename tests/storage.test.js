@@ -513,4 +513,13 @@ describe('CurrencyExt.storage - Filtered Change Watcher & Transient Tab Key', ()
     await store.saveSettings({ manualRates: { 'USD->RUB': 97 } });
     assert.equal(events.length, 4);
   });
+
+  it('rejects Firefox system and extension URLs during domain normalization', () => {
+    assert.equal(StorageModule.normalizeDomain('about:addons'), null);
+    assert.equal(StorageModule.normalizeDomain('about:newtab'), null);
+    assert.equal(
+      StorageModule.normalizeDomain('moz-extension://1234/src/options/options.html'),
+      null
+    );
+  });
 });

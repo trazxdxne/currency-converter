@@ -19,11 +19,16 @@
     "src/background/**/*.js",
     "src/content/**/*.js",
     "tests/*.js",
-    "tests/e2e/**/*.js"
+    "tests/e2e/**/*.js",
+    "scripts/firefox-manifest.js",
+    "scripts/package-extension.js",
+    "scripts/lint-firefox.js"
   ],
   "exclude": [
     "node_modules",
     "dist",
+    "dist-firefox",
+    "dist-packages",
     "coverage",
     "playwright-report",
     "test-results",

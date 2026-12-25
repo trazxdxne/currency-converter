@@ -1,6 +1,8 @@
 # Dependencies & Build
 node_modules/
 dist/
+dist-firefox/
+dist-packages/
 
 # Test & Coverage Artifacts
 coverage/

@@ -3,19 +3,19 @@
 [![GitHub Release](https://img.shields.io/github/v/release/trazxdxne/currency-converter?style=flat-square&color=10b981)](https://github.com/trazxdxne/currency-converter/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 [![Manifest V3](https://img.shields.io/badge/Manifest-V3-059669?style=flat-square)](manifest.json)
-[![Platform](https://img.shields.io/badge/Browser-Chromium-lightgrey?style=flat-square)](https://github.com/trazxdxne/currency-converter/releases)
+[![Platform](https://img.shields.io/badge/Browser-Chromium%20%7C%20Firefox-lightgrey?style=flat-square)](https://github.com/trazxdxne/currency-converter/releases)
 
 <p align="center">
   <a href="README.md"><kbd>Русский</kbd></a>&nbsp;•&nbsp;<kbd><b>English</b></kbd>
 </p>
 
-Chromium Manifest V3 extension that detects foreign currency prices on web pages and converts them into your chosen currency, defaulting to `RUB`.
+Manifest V3 extension for Chromium and Firefox that detects foreign currency prices on web pages and converts them into your chosen currency, defaulting to `RUB`.
 
 <p align="center">
   <img src="assets/demo.gif" alt="Currency Converter demo" width="100%">
 </p>
 
-> Requires only `storage`, `alarms`, and `activeTab`, with no `tabs` permission. Default network access is limited to four open rate providers, fonts are bundled locally, and API keys stay in `chrome.storage.local` without syncing.
+> Requires only `storage`, `alarms`, and `activeTab`, with no `tabs` permission. Default network access is limited to four open rate providers, fonts are bundled locally, and API keys stay in `storage.local` without syncing.
 
 ## Features
 
@@ -27,22 +27,27 @@ Chromium Manifest V3 extension that detects foreign currency prices on web pages
 
 ## Install
 
-Works in any Chromium browser: Chrome, Edge, Brave, Vivaldi, Opera, Arc, or Yandex Browser.
+Works in any Chromium browser — Chrome, Edge, Brave, Vivaldi, Opera, Arc, or Yandex Browser — and Firefox 142 or newer.
 
-**From a release archive:**
-1. Download the latest `currency-converter-*.zip` archive from [Releases](https://github.com/trazxdxne/currency-converter/releases/latest) and extract it.
+**Chromium from a release archive:**
+1. Download the latest `currency-converter-chromium-*.zip` archive from [Releases](https://github.com/trazxdxne/currency-converter/releases/latest) and extract it.
 2. Open `chrome://extensions`, `edge://extensions`, or `brave://extensions`.
 3. Enable **Developer mode** and click **Load unpacked**.
 4. Select the extracted folder containing `manifest.json`.
+
+**Firefox from a release archive:**
+1. Download the latest `currency-converter-firefox-*.xpi` package from [Releases](https://github.com/trazxdxne/currency-converter/releases/latest).
+2. For a temporary install in standard Firefox, open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on**, and select the downloaded `.xpi` file or `dist-firefox/manifest.json` after building.
+3. The `.xpi` package is unsigned; in Firefox Developer Edition, Nightly, Waterfox, or LibreWolf it can be installed permanently with `xpinstall.signatures.required` disabled.
 
 **From source:**
 ```bash
 git clone https://github.com/trazxdxne/currency-converter.git
 cd currency-converter
 npm install
-npm run build   # builds the extension into dist/
+npm run build   # builds dist/, dist-firefox/, and archives in dist-packages/
 ```
-Then load the `dist/` directory as an unpacked extension.
+Load `dist/` in a Chromium browser, `dist-firefox/manifest.json` in Firefox, or the ready-to-upload `.zip` and `.xpi` archives in `dist-packages/`.
 
 ## Rate Providers
 
@@ -72,7 +77,8 @@ The popup in `src/popup/` and options page in `src/options/` use React 19, Tailw
 
 ```bash
 npm install
-npm run build          # build UI and package extension into dist/
+npm run build          # build dist/, dist-firefox/, and archives in dist-packages/
+npm run lint:firefox   # validate the Firefox .xpi package with addons-linter
 npm test               # core unit and DOM tests with node:test and jsdom
 npm run test:coverage  # coverage thresholds: 85% lines and functions, 80% branches
 npm run test:ui        # UI component tests with Vitest and RTL

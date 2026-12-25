@@ -482,7 +482,7 @@
     /** @param {unknown} err */
     function isContextInvalidatedError(err) {
       const msg = err instanceof Error ? err.message : String(err);
-      return msg.includes('Extension context invalidated');
+      return msg.includes('Extension context invalidated') || msg.includes('context unloaded');
     }
 
     /** @param {string} op @param {unknown} err */
@@ -492,17 +492,13 @@
     }
 
     /**
-     * Resolves default Chrome MV3 storage port if running in an active extension context.
+     * Resolves default extension storage port across Firefox (`browser`) and Chromium (`chrome`).
      * @returns {StoragePort | null}
      */
     function getDefaultChromePort() {
-      if (
-        typeof chrome !== 'undefined' &&
-        chrome.storage &&
-        chrome.storage.sync &&
-        chrome.storage.local
-      ) {
-        return chrome.storage;
+      const api = /** @type {any} */ (globalThis).browser ?? /** @type {any} */ (globalThis).chrome;
+      if (api?.storage?.sync && api.storage.local) {
+        return api.storage;
       }
       return null;
     }

@@ -88,6 +88,19 @@ describe('CurrencyExt.commandHandler', () => {
       handled: false,
       reason: 'no_domain'
     });
+    assert.deepEqual(await handler.handleCommand('toggle-site', { url: 'about:addons' }), {
+      handled: false,
+      reason: 'no_domain'
+    });
+    assert.deepEqual(
+      await handler.handleCommand('toggle-site', {
+        url: 'moz-extension://1234/src/options/options.html'
+      }),
+      {
+        handled: false,
+        reason: 'no_domain'
+      }
+    );
     assert.deepEqual(await handler.handleCommand('unknown-cmd'), {
       handled: false,
       reason: 'unknown_command'

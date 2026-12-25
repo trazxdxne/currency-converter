@@ -1,19 +1,21 @@
 {
   "name": "currency-converter",
   "version": "26.1225.16531",
-  "description": "Chromium browser extension that converts foreign currency amounts on web pages",
+  "description": "Chromium and Firefox browser extension that converts foreign currency amounts on web pages",
   "private": true,
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && node scripts/package-extension.js",
+    "package": "npm run build",
     "test": "node --test \"tests/**/*.test.js\"",
     "test:coverage": "node --test --experimental-test-coverage --test-coverage-lines=85 --test-coverage-functions=85 --test-coverage-branches=80 \"tests/**/*.test.js\"",
     "test:ui": "vitest run",
     "test:e2e": "playwright test",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.ui.json --noEmit",
-    "lint": "biome check src tests manifest.json package.json",
-    "lint:fix": "biome check --write src tests manifest.json package.json",
-    "verify": "npm run typecheck && npm run lint && npm run test:coverage && npm run test:ui && npm run build && npm run test:e2e",
+    "lint": "biome check src tests manifest.json package.json scripts/firefox-manifest.js scripts/package-extension.js scripts/lint-firefox.js",
+    "lint:fix": "biome check --write src tests manifest.json package.json scripts/firefox-manifest.js scripts/package-extension.js scripts/lint-firefox.js",
+    "lint:firefox": "node scripts/lint-firefox.js",
+    "verify": "npm run typecheck && npm run lint && npm run test:coverage && npm run test:ui && npm run build && npm run lint:firefox && npm run test:e2e",
     "demo:gif": "npm run build && node scripts/record-demo.mjs"
   },
   "keywords": [
@@ -21,6 +23,8 @@
     "converter",
     "rub",
     "chromium",
+    "firefox",
+    "webextension",
     "extension",
     "manifest-v3"
   ],
@@ -39,6 +43,7 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.4.0",
+    "addons-linter": "^10.18.0",
     "jsdom": "^31.3.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^5.8.2",

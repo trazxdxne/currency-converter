@@ -383,6 +383,12 @@ body.popup-body {
 }
 
 /* Subtle scrollbar */
+html,
+body.popup-body {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklch, var(--smooth-700) 40%, transparent) transparent;
+}
+
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;

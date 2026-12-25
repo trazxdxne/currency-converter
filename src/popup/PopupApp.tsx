@@ -34,6 +34,7 @@ import {
   type RuntimePort,
   resolveActiveSite,
   type StorageApi,
+  sendRuntimePromise,
   type TabsPort
 } from '@/ui/lib/ext';
 import { parseQuickInput } from '@/ui/lib/quickCalc';
@@ -264,19 +265,19 @@ export function PopupApp({
   const handleOpenOptions = useCallback(
     async (tab: 'general' | 'rates') => {
       await storage.setTargetOptionsTab(tab);
-      runtime?.openOptionsPage?.();
+      void Promise.resolve(runtime?.openOptionsPage?.()).catch(() => {});
     },
     [runtime, storage]
   );
 
-  const handleRefresh = useCallback(() => {
+  const handleRefresh = useCallback(async () => {
     if (!runtime?.sendMessage) return;
     setIsRefreshing(true);
     setRefreshFailed(false);
-    runtime.sendMessage({ action: 'refreshRates' }, async (response) => {
-      const lastErr = runtime.lastError;
+    try {
+      const response = await sendRuntimePromise(runtime, { action: 'refreshRates' });
       setIsRefreshing(false);
-      if (!lastErr && response?.success) {
+      if (response?.success) {
         const nextRates = await storage.getRates();
         setRatesData(nextRates);
         const respWarning = response.warning as RateErrorInfo | undefined;
@@ -289,7 +290,11 @@ export function PopupApp({
         const errStatus = typeof response?.status === 'number' ? response.status : undefined;
         setWarningError({ code: errCode, status: errStatus });
       }
-    });
+    } catch {
+      setIsRefreshing(false);
+      setRefreshFailed(true);
+      setWarningError({ code: 'network' });
+    }
   }, [runtime, storage]);
 
   const handlePaste = useCallback(async () => {

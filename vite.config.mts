@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
@@ -6,6 +7,10 @@ import react from '@vitejs/plugin-react';
 import { type Plugin, defineConfig } from 'vite';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const require = createRequire(import.meta.url);
+const { buildFirefoxManifest } = require('./scripts/firefox-manifest.js') as {
+  buildFirefoxManifest: (manifest: Record<string, unknown>) => Record<string, unknown>;
+};
 
 function copyExtensionStatic(): Plugin {
   const copyEntries = [
@@ -37,6 +42,21 @@ function copyExtensionStatic(): Plugin {
           fs.copyFileSync(src, dest);
         }
       }
+
+      const firefoxDir = path.resolve(__dirname, 'dist-firefox');
+      fs.rmSync(firefoxDir, { recursive: true, force: true });
+      fs.cpSync(outDir, firefoxDir, { recursive: true });
+      const manifestPath = path.resolve(outDir, 'manifest.json');
+      const chromiumManifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as Record<
+        string,
+        unknown
+      >;
+      const firefoxManifest = buildFirefoxManifest(chromiumManifest);
+      fs.writeFileSync(
+        path.resolve(firefoxDir, 'manifest.json'),
+        `${JSON.stringify(firefoxManifest, null, 2)}\n`,
+        'utf8'
+      );
     }
   };
 }
