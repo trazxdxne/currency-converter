@@ -12,7 +12,7 @@ const REPO_ROOT = path.resolve(__dirname, '..');
 const EXTENSION_PATH = path.join(REPO_ROOT, 'dist');
 const OUTPUT_GIF = path.join(REPO_ROOT, 'assets', 'demo.gif');
 
-const VIEWPORT = { width: 1100, height: 640 };
+const VIEWPORT = { width: 1100, height: 700 };
 const FPS = 10;
 
 const DETERMINISTIC_RATES = Object.freeze({
@@ -100,8 +100,10 @@ const DEMO_STORE_HTML = `<!doctype html>
       max-width: 1060px;
       width: 100%;
       margin: 0 auto;
+      flex: 1;
       display: flex;
       flex-direction: column;
+      justify-content: center;
       gap: 20px;
     }
     .hero {
@@ -291,6 +293,37 @@ async function saveFrames(page, framesDir, counter, count, options = {}) {
   }
 }
 
+async function captureScrollableTab(page, framesDir, counter, options = {}) {
+  const { topFrames = 12, holdFrames = 14, scrollSteps = 6 } = options;
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  await page.waitForTimeout(100);
+  await saveFrames(page, framesDir, counter, topFrames);
+
+  const maxScroll = await page.evaluate(() =>
+    Math.max(0, document.documentElement.scrollHeight - window.innerHeight)
+  );
+  if (maxScroll > 20) {
+    const stopCount = Math.max(1, Math.ceil(maxScroll / (VIEWPORT.height * 0.8)));
+    let prevY = 0;
+    for (let s = 1; s <= stopCount; s += 1) {
+      const fromY = prevY;
+      const toY = Math.round((maxScroll * s) / stopCount);
+      for (let step = 1; step <= scrollSteps; step += 1) {
+        const t = step / scrollSteps;
+        const eased = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
+        const y = Math.round(fromY + (toY - fromY) * eased);
+        await page.evaluate((pos) => window.scrollTo({ top: pos, behavior: 'instant' }), y);
+        await page.waitForTimeout(40);
+        await saveFrames(page, framesDir, counter, 1);
+      }
+      await saveFrames(page, framesDir, counter, holdFrames);
+      prevY = toY;
+    }
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+    await page.waitForTimeout(100);
+  }
+}
+
 async function main() {
   if (!fs.existsSync(path.join(EXTENSION_PATH, 'manifest.json'))) {
     throw new Error(`Missing built extension at ${EXTENSION_PATH}. Run npm run build first.`);
@@ -406,7 +439,7 @@ async function main() {
     await shopPage.waitForSelector('#priceUsd .cur-conv-rub');
     await shopPage.waitForSelector('#priceRange .cur-conv-rub');
     await shopPage.waitForTimeout(300);
-    await saveFrames(shopPage, framesDir, counter, 20); // 2.0s
+    await saveFrames(shopPage, framesDir, counter, 18); // 1.8s
 
     await shopPage.evaluate(() => {
       const badge = document.getElementById('demoStepBadge');
@@ -415,7 +448,7 @@ async function main() {
     await shopPage.locator('#priceUsd .cur-conv-rub').hover();
     await shopPage.waitForSelector('#cur-conv-tooltip[data-visible="true"]');
     await shopPage.waitForTimeout(200);
-    await saveFrames(shopPage, framesDir, counter, 22); // 2.2s
+    await saveFrames(shopPage, framesDir, counter, 20); // 2.0s
 
     // 2. Selection chip on paused site
     await shopPage.mouse.move(10, 10);
@@ -444,7 +477,7 @@ async function main() {
       throw new Error('Selection chip rendered with empty text.');
     }
     await shopPage.waitForTimeout(200);
-    await saveFrames(shopPage, framesDir, counter, 22); // 2.2s
+    await saveFrames(shopPage, framesDir, counter, 20); // 2.0s
 
     await shopPage.evaluate(() => {
       window.getSelection()?.removeAllRanges();
@@ -494,31 +527,54 @@ async function main() {
       frame.appendChild(img);
       document.body.appendChild(frame);
     }, popupBase64);
-    await saveFrames(shopPage, framesDir, counter, 26); // 2.6s
+    await saveFrames(shopPage, framesDir, counter, 22); // 2.2s
 
-    // 3. Options page showcase (General -> Currencies -> Format -> Rates)
+    // 3. Options page showcase (General -> Currencies -> Format -> Sites -> Rates)
     const optionsPage = await context.newPage();
     await optionsPage.setViewportSize(VIEWPORT);
     await optionsPage.goto(`chrome-extension://${extensionId}/src/options/options.html`);
     await optionsPage.waitForSelector('#tab-general');
     await optionsPage.waitForTimeout(350);
-    await saveFrames(optionsPage, framesDir, counter, 18); // 1.8s
+    await captureScrollableTab(optionsPage, framesDir, counter, {
+      topFrames: 12,
+      holdFrames: 14,
+      scrollSteps: 6
+    });
 
     await optionsPage.locator('#tab-currencies').click();
     await optionsPage.waitForTimeout(350);
-    await saveFrames(optionsPage, framesDir, counter, 16); // 1.6s
+    await captureScrollableTab(optionsPage, framesDir, counter, {
+      topFrames: 12,
+      holdFrames: 14,
+      scrollSteps: 6
+    });
 
     await optionsPage.locator('#tab-format').click();
     await optionsPage.waitForTimeout(350);
-    await saveFrames(optionsPage, framesDir, counter, 16); // 1.6s
+    await captureScrollableTab(optionsPage, framesDir, counter, {
+      topFrames: 14,
+      holdFrames: 14,
+      scrollSteps: 6
+    });
 
     await optionsPage.locator('#tab-sites').click();
     await optionsPage.waitForTimeout(350);
-    await saveFrames(optionsPage, framesDir, counter, 16); // 1.6s
+    await saveFrames(optionsPage, framesDir, counter, 12);
+    await optionsPage.getByRole('button', { name: 'Allowlist' }).click();
+    await optionsPage.waitForTimeout(300);
+    await captureScrollableTab(optionsPage, framesDir, counter, {
+      topFrames: 14,
+      holdFrames: 14,
+      scrollSteps: 6
+    });
 
     await optionsPage.locator('#tab-rates').click();
     await optionsPage.waitForTimeout(350);
-    await saveFrames(optionsPage, framesDir, counter, 18); // 1.8s
+    await captureScrollableTab(optionsPage, framesDir, counter, {
+      topFrames: 12,
+      holdFrames: 14,
+      scrollSteps: 6
+    });
 
     console.log(`Captured ${counter.value} frames. Encoding GIF with ffmpeg...`);
     execFileSync(
