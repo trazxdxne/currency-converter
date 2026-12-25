@@ -13,7 +13,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.ui.json --noEmit",
     "lint": "biome check src tests manifest.json package.json",
     "lint:fix": "biome check --write src tests manifest.json package.json",
-    "verify": "npm run typecheck && npm run lint && npm run test:coverage && npm run test:ui && npm run build && npm run test:e2e"
+    "verify": "npm run typecheck && npm run lint && npm run test:coverage && npm run test:ui && npm run build && npm run test:e2e",
+    "demo:gif": "npm run build && node scripts/record-demo.mjs"
   },
   "keywords": [
     "currency",

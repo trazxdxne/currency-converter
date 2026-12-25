@@ -215,7 +215,7 @@ const DEMO_STORE_HTML = `<!doctype html>
         <h1>Global pricing, converted in place</h1>
         <p>Automatic detection across symbols, ISO codes, shorthand multipliers, and split DOM nodes.</p>
       </div>
-      <div class="tag" id="demoStepBadge">Step 1 / 4 — Inline conversion</div>
+      <div class="tag" id="demoStepBadge">Step 1 / 5 — Inline conversion</div>
     </div>
 
     <section class="grid">
@@ -264,8 +264,8 @@ const DEMO_STORE_HTML = `<!doctype html>
         <tr>
           <td>Regional Shipping</td>
           <td>Logistics</td>
-          <td>ISO currency code</td>
-          <td class="right" id="pricePln">240 PLN</td>
+          <td>Price range</td>
+          <td class="right" id="priceRange">50 - 100 EUR</td>
         </tr>
         <tr>
           <td>AMD Ryzen 7 7800X3D <span class="badge-guard">guarded</span></td>
@@ -399,24 +399,65 @@ async function main() {
       await ext.storage.saveRates(rates, 'open_er_api');
     }, DETERMINISTIC_RATES);
 
-    // 1. Storefront conversion + hover tooltip
+    // 1. Storefront conversion (including price range) + hover tooltip
     const shopPage = await context.newPage();
     await shopPage.setViewportSize(VIEWPORT);
     await shopPage.goto(`${baseUrl}/demo`);
     await shopPage.waitForSelector('#priceUsd .cur-conv-rub');
+    await shopPage.waitForSelector('#priceRange .cur-conv-rub');
     await shopPage.waitForTimeout(300);
     await saveFrames(shopPage, framesDir, counter, 20); // 2.0s
 
     await shopPage.evaluate(() => {
       const badge = document.getElementById('demoStepBadge');
-      if (badge) badge.textContent = 'Step 2 / 4 — Original rate tooltip';
+      if (badge) badge.textContent = 'Step 2 / 5 — Original rate tooltip';
     });
     await shopPage.locator('#priceUsd .cur-conv-rub').hover();
     await shopPage.waitForSelector('#cur-conv-tooltip[data-visible="true"]');
     await shopPage.waitForTimeout(200);
     await saveFrames(shopPage, framesDir, counter, 22); // 2.2s
 
-    // 2. Capture real popup overlaid on storefront (like clicking the toolbar icon)
+    // 2. Selection chip on paused site
+    await shopPage.mouse.move(10, 10);
+    await shopPage.waitForFunction(
+      () => document.getElementById('cur-conv-tooltip')?.getAttribute('data-visible') !== 'true'
+    );
+    await sw.evaluate(() => chrome.storage.sync.set({ ignoredSites: ['127.0.0.1'] }));
+    await shopPage.waitForFunction(() => document.querySelectorAll('.cur-conv-wrap').length === 0);
+    await shopPage.evaluate(() => {
+      const badge = document.getElementById('demoStepBadge');
+      if (badge) badge.textContent = 'Step 3 / 5 — Selection chip on paused site';
+      const el = document.getElementById('priceGbp');
+      const textNode = el?.firstChild;
+      if (textNode && textNode.nodeType === Node.TEXT_NODE) {
+        const range = document.createRange();
+        range.selectNodeContents(textNode);
+        const sel = window.getSelection();
+        sel?.removeAllRanges();
+        sel?.addRange(range);
+        document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      }
+    });
+    await shopPage.waitForSelector('#cur-conv-selection-chip[data-visible="true"]');
+    const chipText = await shopPage.locator('#cur-conv-selection-chip').textContent();
+    if (!chipText?.trim()) {
+      throw new Error('Selection chip rendered with empty text.');
+    }
+    await shopPage.waitForTimeout(200);
+    await saveFrames(shopPage, framesDir, counter, 22); // 2.2s
+
+    await shopPage.evaluate(() => {
+      window.getSelection()?.removeAllRanges();
+    });
+    await shopPage.keyboard.press('Escape');
+    await shopPage.waitForFunction(
+      () =>
+        document.getElementById('cur-conv-selection-chip')?.getAttribute('data-visible') !== 'true'
+    );
+    await sw.evaluate(() => chrome.storage.sync.set({ ignoredSites: [] }));
+    await shopPage.waitForSelector('#priceUsd .cur-conv-rub');
+
+    // 3. Capture real popup overlaid on storefront (like clicking the toolbar icon)
     const popupPage = await context.newPage();
     await popupPage.setViewportSize({ width: 380, height: 472 });
     await popupPage.goto(`chrome-extension://${extensionId}/src/popup/popup.html`);
@@ -432,7 +473,7 @@ async function main() {
     await shopPage.waitForTimeout(350);
     await shopPage.evaluate((b64) => {
       const badge = document.getElementById('demoStepBadge');
-      if (badge) badge.textContent = 'Step 3 / 4 — Popup & quick calc';
+      if (badge) badge.textContent = 'Step 4 / 5 — Popup & quick calc';
       const frame = document.createElement('div');
       frame.id = 'demoPopupOverlay';
       frame.style.cssText = [

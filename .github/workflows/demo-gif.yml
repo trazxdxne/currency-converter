@@ -1,0 +1,96 @@
+name: Update Demo GIF
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'src/popup/**'
+      - 'src/options/**'
+      - 'src/ui/**'
+      - 'src/components/**'
+      - 'src/content/**'
+      - 'src/assets/**'
+      - 'src/shared/i18n.js'
+      - 'src/shared/converter.js'
+      - 'src/shared/currencies.js'
+      - 'icons/**'
+      - 'scripts/record-demo.mjs'
+      - 'vite.config.mts'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: demo-gif-main
+  cancel-in-progress: false
+
+jobs:
+  update-demo:
+    name: Record and commit demo GIF
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Ensure ffmpeg is installed
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y ffmpeg
+          fi
+
+      - name: Build extension
+        run: npm run build
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Record demo GIF
+        run: node scripts/record-demo.mjs
+
+      - name: Commit and push updated GIF
+        run: |
+          if git diff --quiet -- assets/demo.gif; then
+            echo "assets/demo.gif is unchanged."
+            exit 0
+          fi
+
+          TMP_GIF="${RUNNER_TEMP}/demo.gif"
+          cp assets/demo.gif "$TMP_GIF"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          for attempt in 1 2 3; do
+            git fetch origin main
+            git reset --hard origin/main
+            cp "$TMP_GIF" assets/demo.gif
+            if git diff --quiet -- assets/demo.gif; then
+              echo "assets/demo.gif already matches origin/main."
+              exit 0
+            fi
+            git add assets/demo.gif
+            git commit -m "docs: update demo GIF"
+            if git push origin HEAD:main; then
+              exit 0
+            fi
+            sleep 2
+          done
+
+          echo "Failed to push updated demo GIF after 3 attempts." >&2
+          exit 1
