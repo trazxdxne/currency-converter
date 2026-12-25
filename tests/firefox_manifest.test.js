@@ -93,6 +93,8 @@ describe('Firefox Manifest V3 generator', () => {
     assert.equal(fx.manifest_version, 3);
     assert.equal(fx.version, CHROMIUM_MANIFEST.version);
     assert.equal(fx.name, CHROMIUM_MANIFEST.name);
+    assert.equal(fx.author, CHROMIUM_MANIFEST.author);
+    assert.equal(fx.homepage_url, CHROMIUM_MANIFEST.homepage_url);
     assert.equal(fx.options_page, undefined);
     assert.deepEqual(fx.options_ui, {
       page: 'src/options/options.html',

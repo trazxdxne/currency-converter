@@ -3,6 +3,8 @@
   "name": "Currency Converter",
   "version": "26.1225.17592",
   "description": "Automatically converts prices on web pages into your chosen currency.",
+  "author": "trazxdxne",
+  "homepage_url": "https://github.com/trazxdxne/currency-converter",
   "permissions": ["storage", "alarms", "activeTab"],
   "host_permissions": [
     "https://cdn.jsdelivr.net/*",
