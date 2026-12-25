@@ -44,6 +44,7 @@ const SHOP_HTML = `<!doctype html>
     <p id="amdValidItem">Yerevan transfer: 3900 AMD</p>
     <p id="amdCpuItem">Processor bundle: 500 AMD Ryzen 7 7800X3D</p>
     <div id="siblingItem"><span>$</span><span>60</span></div>
+    <div id="splitPausedPrice" style="display:inline-flex"><span>$</span><span>25</span></div>
     <div id="steamUsdItem" style="text-align:right">$19.99 USD</div>
     <button id="loadMoreBtn" type="button">Load flash deal</button>
     <div id="dynamicHost"></div>
@@ -400,6 +401,32 @@ test.describe('Unpacked MV3 Extension E2E', () => {
       'true'
     );
     await expect(shopPage.locator('#cur-conv-selection-chip')).toContainText('9450 ₽');
+
+    // Reload the paused page and verify selection chip works with real dblclick and drag on split price
+    await shopPage.reload({ waitUntil: 'domcontentloaded' });
+    await expect(shopPage.locator('.cur-conv-wrap')).toHaveCount(0);
+    await shopPage.locator('#splitPausedPrice span').nth(1).dblclick();
+    await expect(shopPage.locator('#cur-conv-selection-chip')).toHaveAttribute(
+      'data-visible',
+      'true'
+    );
+    await expect(shopPage.locator('#cur-conv-selection-chip')).toContainText('2350 ₽');
+    await shopPage.keyboard.press('Escape');
+    await expect(shopPage.locator('#cur-conv-selection-chip')).not.toHaveAttribute(
+      'data-visible',
+      'true'
+    );
+    const splitBox = await shopPage.locator('#splitPausedPrice').boundingBox();
+    if (!splitBox) throw new Error('Missing #splitPausedPrice boundingBox');
+    await shopPage.mouse.move(splitBox.x - 2, splitBox.y + splitBox.height / 2);
+    await shopPage.mouse.down();
+    await shopPage.mouse.move(splitBox.x + splitBox.width + 4, splitBox.y + splitBox.height / 2);
+    await shopPage.mouse.up();
+    await expect(shopPage.locator('#cur-conv-selection-chip')).toHaveAttribute(
+      'data-visible',
+      'true'
+    );
+    await expect(shopPage.locator('#cur-conv-selection-chip')).toContainText('2350 ₽');
 
     // Manual rate override + allowlist mode apply live
     await optionsPage.bringToFront();

@@ -14,6 +14,7 @@
   let chip = null;
   let unsubscribe = () => {};
   let dead = false;
+  let initSeq = 0;
 
   function teardownScanner() {
     if (scanner) scanner.stop();
@@ -44,11 +45,13 @@
 
   async function init() {
     if (dead) return;
+    const seq = ++initSeq;
     try {
       const [settings, ratesRecord] = await Promise.all([
         storage.getSettings(),
         storage.getRates()
       ]);
+      if (dead || seq !== initSeq) return;
       if (!settings.enabled) {
         teardown();
         return;

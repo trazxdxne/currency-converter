@@ -15,7 +15,158 @@
   const CHIP_ID = 'cur-conv-selection-chip';
   const CHIP_ATTR = 'data-cur-selection-chip';
   const ELEMENT = 1;
+  const TEXT = 3;
   const MAX_SELECTION_LEN = 80;
+  const BARE_NUMBER_RE = /^\d[\d\s.,\u00A0\u202F]*(?:\s*[kKmMbBtTкК])?$/;
+  const INLINE_BLOCK_TAGS = new Set([
+    'BODY',
+    'HTML',
+    'DIV',
+    'P',
+    'LI',
+    'UL',
+    'OL',
+    'TD',
+    'TH',
+    'TR',
+    'TABLE',
+    'SECTION',
+    'ARTICLE',
+    'HEADER',
+    'FOOTER',
+    'MAIN',
+    'NAV',
+    'ASIDE',
+    'FORM',
+    'H1',
+    'H2',
+    'H3',
+    'H4',
+    'H5',
+    'H6'
+  ]);
+
+  /** @param {string} raw */
+  function normalizeSelectedText(raw) {
+    return String(raw || '')
+      .replace(/[\r\n]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .replace(/(\d)\s*([.,])\s*(\d)/g, '$1$2$3')
+      .trim();
+  }
+
+  /** @param {any} node */
+  function isBlockBoundary(node) {
+    if (!node || node.nodeType !== ELEMENT) return false;
+    const tag = String(node.tagName || '').toUpperCase();
+    return tag === 'BR' || INLINE_BLOCK_TAGS.has(tag);
+  }
+
+  /**
+   * Walks up to two levels through inline siblings to find adjacent text on one side.
+   * @param {any} node
+   * @param {'previousSibling' | 'nextSibling'} prop
+   * @returns {string}
+   */
+  function readAdjacentInlineText(node, prop) {
+    let cur = node;
+    for (let level = 0; cur && level <= 2; level++) {
+      for (let sib = cur[prop]; sib; sib = sib[prop]) {
+        if (isBlockBoundary(sib)) return '';
+        const text = String(sib.textContent || '');
+        if (text.trim()) return text;
+      }
+      const parent = cur.parentNode;
+      if (!parent || parent.nodeType !== ELEMENT) break;
+      const tag = String(parent.tagName || '').toUpperCase();
+      if (INLINE_BLOCK_TAGS.has(tag)) break;
+      cur = parent;
+    }
+    return '';
+  }
+
+  /**
+   * Reads immediately touching text before the start of a range (up to 8 chars).
+   * @param {any} range
+   * @returns {string}
+   */
+  function readTextBeforeRange(range) {
+    const sc = range?.startContainer;
+    if (!sc) return '';
+    if (sc.nodeType === TEXT) {
+      const offset = Math.max(0, Number(range.startOffset) || 0);
+      const val = String(sc.nodeValue || '');
+      if (offset > 0) return val.slice(Math.max(0, offset - 8), offset);
+      return readAdjacentInlineText(sc, 'previousSibling').slice(-8);
+    }
+    if (sc.nodeType === ELEMENT && sc.childNodes?.length) {
+      const idx = Number(range.startOffset) || 0;
+      const ref = idx > 0 ? sc.childNodes[idx - 1] : sc;
+      if (isBlockBoundary(ref)) return '';
+      if (idx > 0 && ref) {
+        const t = String(ref.textContent || '');
+        if (t.trim()) return t.slice(-8);
+      }
+      return readAdjacentInlineText(ref || sc, 'previousSibling').slice(-8);
+    }
+    return '';
+  }
+
+  /**
+   * Reads immediately touching text after the end of a range (up to 12 chars).
+   * @param {any} range
+   * @returns {string}
+   */
+  function readTextAfterRange(range) {
+    const ec = range?.endContainer;
+    if (!ec) return '';
+    if (ec.nodeType === TEXT) {
+      const offset = Math.max(0, Number(range.endOffset) || 0);
+      const val = String(ec.nodeValue || '');
+      if (offset < val.length) return val.slice(offset, offset + 12);
+      return readAdjacentInlineText(ec, 'nextSibling').slice(0, 12);
+    }
+    if (ec.nodeType === ELEMENT && ec.childNodes?.length) {
+      const idx = Number(range.endOffset) || 0;
+      const ref = idx < ec.childNodes.length ? ec.childNodes[idx] : ec;
+      if (isBlockBoundary(ref)) return '';
+      if (idx < ec.childNodes.length && ref) {
+        const t = String(ref.textContent || '');
+        if (t.trim()) return t.slice(0, 12);
+      }
+      return readAdjacentInlineText(ref || ec, 'nextSibling').slice(0, 12);
+    }
+    return '';
+  }
+
+  /**
+   * Expands a bare-number selection using immediately touching currency symbols/codes
+   * (for example, double-clicking `19` in `$19.99` or `49` in `<span>$</span><span>49</span>`).
+   * @param {any} range
+   * @param {string} normalized
+   * @param {any} engine
+   * @returns {any[]}
+   */
+  function expandBareNumberSelection(range, normalized, engine) {
+    if (!BARE_NUMBER_RE.test(normalized)) return [];
+    const beforeRaw = readTextBeforeRange(range);
+    const afterRaw = readTextAfterRange(range);
+    const prefixMatch = /([^\d\r\n]{1,8})$/.exec(beforeRaw);
+    const prefix = prefixMatch ? prefixMatch[1] : '';
+    let decimalTail = '';
+    let afterRest = afterRaw;
+    const decMatch = /^([.,]\d{1,2})(?!\d)/.exec(afterRaw);
+    if (decMatch) {
+      decimalTail = decMatch[1];
+      afterRest = afterRaw.slice(decMatch[0].length);
+    }
+    const suffixMatch = /^([^\d\r\n]{1,8})/.exec(afterRest);
+    const suffix = suffixMatch ? suffixMatch[1] : '';
+    if (!prefix && !suffix) return [];
+    const expanded = normalizeSelectedText(`${prefix}${normalized}${decimalTail}${suffix}`);
+    const matches = engine.scanText(expanded);
+    return matches.length === 1 ? matches : [];
+  }
 
   /** @param {any} node */
   function isInsideBlockedNode(node) {
@@ -65,8 +216,11 @@
     let chip = null;
     /** @type {any} */
     let copiedTimer = null;
+    /** @type {any} */
+    let evalTimer = null;
     let currentValue = '';
     let attached = false;
+    let pointerDown = false;
     let revision = 0;
 
     function clearCopiedTimer() {
@@ -74,6 +228,22 @@
         globalThis.clearTimeout(copiedTimer);
         copiedTimer = null;
       }
+    }
+
+    function clearEvalTimer() {
+      if (evalTimer !== null) {
+        globalThis.clearTimeout(evalTimer);
+        evalTimer = null;
+      }
+    }
+
+    /** @param {number} delayMs */
+    function scheduleEval(delayMs) {
+      clearEvalTimer();
+      evalTimer = globalThis.setTimeout(() => {
+        evalTimer = null;
+        evaluateSelection();
+      }, delayMs);
     }
 
     function ensureChip() {
@@ -94,6 +264,7 @@
     function hide() {
       revision += 1;
       clearCopiedTimer();
+      clearEvalTimer();
       currentValue = '';
       if (chip) {
         chip.removeAttribute('data-visible');
@@ -136,7 +307,13 @@
 
     /** @param {any} range @param {any} el */
     function position(range, el) {
-      const rect = range?.getBoundingClientRect?.();
+      let rect = range?.getBoundingClientRect?.();
+      const empty =
+        !rect || (rect.width === 0 && rect.height === 0 && rect.top === 0 && rect.left === 0);
+      if (empty) {
+        const firstClientRect = range?.getClientRects?.()?.[0];
+        if (firstClientRect) rect = firstClientRect;
+      }
       const tipRect = el.getBoundingClientRect?.() || { width: 80, height: 28 };
       const vw = document.documentElement?.clientWidth || view?.innerWidth || 0;
       const vh = document.documentElement?.clientHeight || view?.innerHeight || 0;
@@ -160,7 +337,7 @@
       el.style.top = `${Math.round(top)}px`;
     }
 
-    /** @param {any} event */
+    /** @param {any} [event] */
     function evaluateSelection(event) {
       if (isChipTarget(event?.target)) return;
       const sel = view?.getSelection?.();
@@ -172,12 +349,17 @@
         hide();
         return;
       }
-      const text = String(sel.toString() || '').trim();
+      const rawText = String(sel.toString() || '');
+      const text = normalizeSelectedText(rawText);
       if (!text || text.length > MAX_SELECTION_LEN) {
         hide();
         return;
       }
-      const matches = engine.scanText(text);
+      const range = sel.getRangeAt(0);
+      let matches = engine.scanText(text);
+      if (matches.length === 0) {
+        matches = expandBareNumberSelection(range, text, engine);
+      }
       if (matches.length !== 1 && matches.length !== 2) {
         hide();
         return;
@@ -190,22 +372,75 @@
       if (!el) return;
       revision += 1;
       clearCopiedTimer();
+      clearEvalTimer();
       currentValue = value;
       el.textContent = value;
       el.setAttribute('aria-label', `${copyLabel} ${value}`);
       el.removeAttribute('data-copied');
-      position(sel.getRangeAt(0), el);
+      position(range, el);
       el.setAttribute('data-visible', 'true');
     }
 
     /** @param {any} event */
     function onMouseDown(event) {
-      if (!isChipTarget(event?.target)) hide();
+      if (isChipTarget(event?.target)) return;
+      pointerDown = true;
+      hide();
+    }
+
+    /** @param {any} event */
+    function onMouseUp(event) {
+      pointerDown = false;
+      evaluateSelection(event);
+      if (!currentValue) scheduleEval(0);
+    }
+
+    function onWindowMouseUp() {
+      pointerDown = false;
+    }
+
+    function onDoubleClick() {
+      scheduleEval(0);
     }
 
     function onSelectionChange() {
       const sel = view?.getSelection?.();
-      if (!sel || sel.isCollapsed) hide();
+      if (!sel || sel.isCollapsed) {
+        hide();
+        return;
+      }
+      scheduleEval(pointerDown ? 220 : 60);
+    }
+
+    /** @param {any} event */
+    function onScroll(event) {
+      const target = event?.target;
+      if (
+        !target ||
+        target === document ||
+        target === document.documentElement ||
+        target === document.body ||
+        target === view
+      ) {
+        hide();
+        return;
+      }
+      const sel = view?.getSelection?.();
+      if (!sel || sel.isCollapsed) return;
+      const range = sel.rangeCount ? sel.getRangeAt(0) : null;
+      if (
+        (sel.anchorNode && target.contains?.(sel.anchorNode)) ||
+        (sel.focusNode && target.contains?.(sel.focusNode)) ||
+        (range?.commonAncestorContainer && target.contains?.(range.commonAncestorContainer)) ||
+        range?.intersectsNode?.(target)
+      ) {
+        hide();
+      }
+    }
+
+    function onWindowBlur() {
+      pointerDown = false;
+      hide();
     }
 
     /** @param {any} event */
@@ -222,28 +457,33 @@
     function start() {
       if (attached) return;
       attached = true;
-      document.addEventListener('mouseup', evaluateSelection, true);
+      document.addEventListener('mouseup', onMouseUp, true);
+      document.addEventListener('dblclick', onDoubleClick, true);
       document.addEventListener('keyup', onKeyUp, true);
       document.addEventListener('mousedown', onMouseDown, true);
       document.addEventListener('selectionchange', onSelectionChange, true);
-      document.addEventListener('scroll', hide, { capture: true, passive: true });
+      document.addEventListener('scroll', onScroll, { capture: true, passive: true });
       document.addEventListener('keydown', onKeyDown, true);
+      view?.addEventListener('mouseup', onWindowMouseUp, { passive: true });
       view?.addEventListener('resize', hide, { passive: true });
-      view?.addEventListener('blur', hide, { passive: true });
+      view?.addEventListener('blur', onWindowBlur, { passive: true });
     }
 
     function stop() {
+      pointerDown = false;
       hide();
       if (attached) {
         attached = false;
-        document.removeEventListener('mouseup', evaluateSelection, true);
+        document.removeEventListener('mouseup', onMouseUp, true);
+        document.removeEventListener('dblclick', onDoubleClick, true);
         document.removeEventListener('keyup', onKeyUp, true);
         document.removeEventListener('mousedown', onMouseDown, true);
         document.removeEventListener('selectionchange', onSelectionChange, true);
-        document.removeEventListener('scroll', hide, true);
+        document.removeEventListener('scroll', onScroll, true);
         document.removeEventListener('keydown', onKeyDown, true);
+        view?.removeEventListener('mouseup', onWindowMouseUp);
         view?.removeEventListener('resize', hide);
-        view?.removeEventListener('blur', hide);
+        view?.removeEventListener('blur', onWindowBlur);
       }
       if (chip) {
         chip.removeEventListener('mousedown', onChipMouseDown);
