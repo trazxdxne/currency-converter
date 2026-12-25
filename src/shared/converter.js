@@ -118,6 +118,11 @@
       /(?:Season|Сезон|Episode|Эпизод|Chapter|Глава|Page|Стр|Year|Год|Place|Место|Rank|Ранг|Pos|Поз|No\.?|№|#|Level|Part|Vol|Step|Шаг|v|ver|version)\s*$/i;
     const HARDWARE_AFTER_AMD =
       /^\s*(?:Ryzen|Radeon|EPYC|Threadripper|Athlon|Instinct)(?![a-zA-Z])/i;
+    const RANGE_SEP_RE = /^[ \u00A0\u202F\t]*[-\u2013\u2014~][ \u00A0\u202F\t]*$/;
+    const RANGE_BARRIER_AFTER_RE =
+      /^[ \u00A0\u202F\t]*(?:%|(?:x|px|em|rem|gb|mb|tb|kb|kg|mg|g|cm|mm|km|m|days?|hours?|hrs?|mins?|months?|years?|seats?|users?|items?|pcs?)(?![a-zA-Z])|[-\u2013\u2014]\s*\d)/i;
+    const RANGE_BARRIER_BEFORE_RE = /[\d-\u2013\u2014][ \u00A0\u202F\t]*$/;
+    const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
     /** @type {Record<string, any>} */
     const DEFAULT_SETTINGS = Object.freeze({
@@ -134,7 +139,8 @@
       assumeDollarIsUSD: true,
       minimumAmount: 0,
       enabledCurrencies: null,
-      customCurrencies: []
+      customCurrencies: [],
+      manualRates: {}
     });
 
     /** @param {unknown} value @param {number} fallback */
@@ -144,6 +150,25 @@
     }
 
     const DOLLAR_CURRENCIES = new Set(['USD', 'CAD', 'AUD', 'NZD', 'SGD', 'HKD', 'none']);
+
+    /** @param {unknown} raw @returns {Record<string, number>} */
+    function sanitizeManualRates(raw) {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+      /** @type {Record<string, number>} */
+      const out = {};
+      for (const [key, value] of Object.entries(raw)) {
+        if (FORBIDDEN_KEYS.has(key)) continue;
+        const parts = key.split('->');
+        if (parts.length !== 2) continue;
+        const from = Currencies.normalizeCurrencyCode(parts[0]);
+        const to = Currencies.normalizeCurrencyCode(parts[1]);
+        if (!from || !to || from === to) continue;
+        if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+          out[`${from}->${to}`] = value;
+        }
+      }
+      return out;
+    }
 
     /** @param {Record<string, any> | null | undefined} raw */
     function normalizeSettings(raw) {
@@ -169,6 +194,7 @@
       );
       merged.smartThreshold = toFiniteNumber(merged.smartThreshold, 100000);
       if (!Array.isArray(merged.customCurrencies)) merged.customCurrencies = [];
+      merged.manualRates = Object.freeze(sanitizeManualRates(merged.manualRates));
       return Object.freeze(merged);
     }
 
@@ -189,10 +215,21 @@
      * @param {string} from
      * @param {string} to
      * @param {Record<string, number> | null | undefined} rates
+     * @param {Record<string, number> | null | undefined} [manualRates]
      */
-    function convert(amount, from, to, rates) {
+    function convert(amount, from, to, rates, manualRates) {
       if (typeof amount !== 'number' || Number.isNaN(amount)) return Number.NaN;
       if (from === to) return amount;
+      if (manualRates) {
+        const direct = manualRates[`${from}->${to}`];
+        if (typeof direct === 'number' && Number.isFinite(direct) && direct > 0) {
+          return amount * direct;
+        }
+        const inverse = manualRates[`${to}->${from}`];
+        if (typeof inverse === 'number' && Number.isFinite(inverse) && inverse > 0) {
+          return amount / inverse;
+        }
+      }
       const fromRate = rates?.[from];
       const toRate = rates?.[to];
       if (!fromRate || !toRate) return Number.NaN;
@@ -457,7 +494,7 @@
 
     /**
      * @typedef {{ start: number, end: number, numberText: string, multiplier: string,
-     *   token: string | null }} Candidate
+     *   token: string | null, hasPrefixToken: boolean, hasSuffixToken: boolean }} Candidate
      */
 
     /** @param {string} text @param {{ source: string, map: Map<string, string> }} matcher @returns {Candidate[]} */
@@ -474,6 +511,8 @@
         let end = m.index + m[0].length;
         let suffix = m[4] || '';
         let token = (m[1] || suffix).trim() || null;
+        let hasPrefixToken = Boolean(m[1]);
+        let hasSuffixToken = Boolean(suffix);
         if (m[1] && suffix) {
           if (isCompatibleDualToken(m[1].trim(), suffix.trim(), matcher.map, text.slice(end))) {
             token = suffix.trim();
@@ -482,6 +521,7 @@
             end -= suffix.length;
             regex.lastIndex = end;
             suffix = '';
+            hasSuffixToken = false;
             token = m[1].trim();
           }
         } else if (!m[1] && suffix) {
@@ -490,14 +530,19 @@
             ISO_CODE_RE.test(suffix.trim()) && DOLLAR_CODE_SET.has(suffixCode)
               ? LEADING_DOLLAR_RE.exec(text.slice(0, start))
               : null;
-          if (leading) start -= leading[1].length;
+          if (leading) {
+            start -= leading[1].length;
+            hasPrefixToken = true;
+          }
         }
         out.push({
           start,
           end,
           numberText: m[2],
           multiplier: (m[3] || '').trim(),
-          token
+          token,
+          hasPrefixToken,
+          hasSuffixToken
         });
       }
       return out;
@@ -590,7 +635,7 @@
       if (!Number.isFinite(amount)) return { ok: false, reason: 'invalid_input' };
       const from = swapped ? env.target : source;
       const to = swapped ? source : env.target;
-      const convertedBase = convert(amount, from, to, env.rates);
+      const convertedBase = convert(amount, from, to, env.rates, env.settings.manualRates);
       if (!Number.isFinite(convertedBase)) return { ok: false, reason: 'no_rate', from, to };
       const converted = applyConversionFee(
         convertedBase,
@@ -714,6 +759,94 @@
       }
 
       /**
+       * True when the candidate carries an unowned explicit currency token in the unfiltered map
+       * that disagrees with the currency being propagated (disabled or different enabled currency).
+       * @param {Candidate[]} list
+       * @param {number} idx
+       * @param {string} expectedCode
+       * @param {string} text
+       * @param {string} textAfterNode
+       * @returns {boolean}
+       */
+      function hasConflictingToken(list, idx, expectedCode, text, textAfterNode) {
+        const fullMap = getFullMatcher().map;
+        const tokens = [...fullMap.keys()].sort((a, b) => b.length - a.length);
+        if (!tokens.length) return false;
+        const tokRe = tokens.map(tokenPattern).join('|');
+        const cand = list[idx];
+        const beforeStart = idx > 0 ? list[idx - 1].end : 0;
+        const before = text.slice(beforeStart, cand.start);
+        const after =
+          idx + 1 < list.length
+            ? text.slice(cand.end, list[idx + 1].start)
+            : text.slice(cand.end) + textAfterNode;
+        const trailingMatch = new RegExp(`^${SP}*(${tokRe})`, 'i').exec(after);
+        const trailingFound = trailingMatch ? lookup(trailingMatch[1], fullMap) : null;
+        if (trailingFound && trailingFound.code !== expectedCode) return true;
+        const leadingMatch = new RegExp(`(${tokRe})${SP}*$`, 'i').exec(before);
+        const leadingFound = leadingMatch ? lookup(leadingMatch[1], fullMap) : null;
+        return Boolean(leadingFound && leadingFound.code !== expectedCode);
+      }
+
+      /**
+       * Propagates currency tokens across simple numeric ranges such as `$10-20` or `50 - 100 EUR`.
+       * @param {Candidate[]} candidates
+       * @param {string} text
+       * @param {string} textAfterNode
+       * @returns {Candidate[]}
+       */
+      function propagateRangeTokens(candidates, text, textAfterNode) {
+        if (candidates.length < 2) return candidates;
+        const out = candidates.slice();
+        for (let i = 1; i < out.length; i++) {
+          const prev = out[i - 1];
+          const curr = out[i];
+          if (!RANGE_SEP_RE.test(text.slice(prev.end, curr.start))) continue;
+
+          if (prev.token && prev.hasPrefixToken && !curr.token) {
+            if (RANGE_BARRIER_AFTER_RE.test(text.slice(curr.end) + textAfterNode)) continue;
+            const found = lookup(prev.token, scanMap);
+            if (!found || hardwareBlocks(found.code, text.slice(prev.end))) continue;
+            if (hasConflictingToken(out, i, found.code, text, textAfterNode)) continue;
+            const prevAmt =
+              parseNumber(prev.numberText, found.code) * parseMultiplier(prev.multiplier);
+            const currAmt =
+              parseNumber(curr.numberText, found.code) * parseMultiplier(curr.multiplier);
+            if (
+              Number.isFinite(prevAmt) &&
+              Number.isFinite(currAmt) &&
+              prevAmt > 0 &&
+              currAmt > 0 &&
+              prevAmt <= currAmt
+            ) {
+              out[i] = { ...curr, token: prev.token };
+            }
+          } else if (!prev.token && curr.token && curr.hasSuffixToken) {
+            const beforePrev = text.slice(0, prev.start);
+            if (STOP_WORDS.test(beforePrev) || RANGE_BARRIER_BEFORE_RE.test(beforePrev)) continue;
+            const found = lookup(curr.token, scanMap);
+            if (!found || hardwareBlocks(found.code, text.slice(curr.end) + textAfterNode))
+              continue;
+            if (hasConflictingToken(out, i - 1, found.code, text, textAfterNode)) continue;
+            const prevAmt =
+              parseNumber(prev.numberText, found.code) * parseMultiplier(prev.multiplier);
+            const currAmt =
+              parseNumber(curr.numberText, found.code) * parseMultiplier(curr.multiplier);
+            if (
+              Number.isFinite(prevAmt) &&
+              Number.isFinite(currAmt) &&
+              prevAmt > 0 &&
+              currAmt > 0 &&
+              prevAmt <= currAmt
+            ) {
+              out[i - 1] = { ...prev, token: curr.token };
+            }
+          }
+        }
+        return out;
+      }
+
+      /**
        * @param {Candidate} cand @param {string} from
        * @param {'inline' | 'sibling' | 'table'} source @param {string} text @param {string} symbol
        */
@@ -722,7 +855,7 @@
         const amount = parseNumber(cand.numberText, from) * parseMultiplier(cand.multiplier);
         if (!Number.isFinite(amount) || amount <= 0) return null;
         if (source === 'table' && failsImplicitGuards(text, cand, amount)) return null;
-        const convertedBase = convert(amount, from, target, rates);
+        const convertedBase = convert(amount, from, target, rates, settings.manualRates);
         if (!Number.isFinite(convertedBase)) return null;
         const converted = applyConversionFee(
           convertedBase,
@@ -772,7 +905,12 @@
       function scanText(text, ctx = {}) {
         if (typeof text !== 'string' || !text || scanMap.size === 0) return [];
         const matches = [];
-        for (const cand of collectCandidates(text, scanMatcher)) {
+        const candidates = propagateRangeTokens(
+          collectCandidates(text, scanMatcher),
+          text,
+          ctx.textAfterNode || ''
+        );
+        for (const cand of candidates) {
           const after = text.slice(cand.end) + (ctx.textAfterNode || '');
           const match = cand.token ? inlineMatch(cand, text, after) : contextMatch(cand, text, ctx);
           if (match) matches.push(match);
@@ -782,7 +920,7 @@
 
       /** @param {string} original @param {string} from @param {string} to */
       function formatRateTooltip(original, from, to) {
-        const rawRate = convert(1, from, to, rates);
+        const rawRate = convert(1, from, to, rates, settings.manualRates);
         if (!Number.isFinite(rawRate)) return original;
         const fee = from !== to ? settings.conversionFeePercent : 0;
         const rate = applyConversionFee(rawRate, from, to, fee);
@@ -825,6 +963,8 @@
         evaluate,
         withPatch,
         formatRateTooltip,
+        getUnitRate: (/** @type {string} */ from, /** @type {string} */ to) =>
+          convert(1, from, to, rates, settings.manualRates),
         formatAmount: (/** @type {number} */ value, /** @type {string} */ to = target) =>
           formatCurrency(value, to, settings)
       });

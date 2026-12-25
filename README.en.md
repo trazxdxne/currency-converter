@@ -20,9 +20,9 @@ Chromium Manifest V3 extension that detects foreign currency prices on web pages
 ## Features
 
 - **Keyless defaults**: Automatic fallback chain across `open.er-api.com`, `Frankfurter v2`, and two `fawazahmed0` mirrors covering 200+ currencies including `RUB`, with local caching and scheduled refresh.
-- **Accurate price detection**: Reads table columns with currency headers, prices split across multiple HTML elements, and shorthand amounts like `$1.5k`, `2.5M USD`, and `500k EUR`. When `AMD` is enabled, distinguishes the Armenian dram from hardware names `AMD Ryzen` and `Radeon`. Standalone `$` can be mapped to `USD`, `CAD`, `AUD`, `NZD`, `SGD`, `HKD`, or turned off.
-- **Two display modes and site pause**: Shows converted amounts beside prices or replaces originals. Both modes show a hover tooltip on the converted value with the original amount and exchange rate. Pause conversion for the current domain in one click from the popup.
-- **Third-party and custom APIs**: Built-in support for CBR Daily, FloatRates, and six API-key services, plus a custom HTTPS JSON API builder with connection testing.
+- **Accurate price detection**: Reads table columns with currency headers, prices split across multiple HTML elements, price ranges like `$10–20` and `50 - 100 EUR`, and shorthand amounts like `$1.5k`, `2.5M USD`, and `500k EUR`. When `AMD` is enabled, distinguishes the Armenian dram from hardware names `AMD Ryzen` and `Radeon`. Standalone `$` can be mapped to `USD`, `CAD`, `AUD`, `NZD`, `SGD`, `HKD`, or turned off.
+- **Display modes, selection chip, and shortcuts**: Shows converted amounts beside prices or replaces originals, with a hover rate tooltip. Selecting a price opens a floating copy chip even on paused sites. `Alt+Shift+C` and `Alt+Shift+X` toggle site pause and display mode without opening the popup.
+- **Site modes, manual rates, and custom APIs**: Supports denylist and allowlist domain modes, pinned manual rates per currency pair, CBR Daily, FloatRates, and six API-key services, plus a custom HTTPS JSON API builder with connection testing.
 - **Calculator, settings, and backup**: Quick calculator in the popup, 16 target currencies, and live format preview in settings. Includes settings JSON export and import without API keys, light, dark, and system themes, and RU/EN UI.
 
 ## Install

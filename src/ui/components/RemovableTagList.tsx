@@ -15,7 +15,7 @@ export interface RemovableTagListProps {
   removeLabel: (itemLabel: string) => string;
   onRemove: (id: string) => void;
   className?: string;
-  tagAttrName?: 'data-currency-code' | 'data-domain';
+  tagAttrName?: 'data-currency-code' | 'data-domain' | 'data-manual-pair';
 }
 
 export function RemovableTagList({

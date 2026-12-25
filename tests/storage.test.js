@@ -431,4 +431,86 @@ describe('CurrencyExt.storage - Filtered Change Watcher & Transient Tab Key', ()
     await store.saveSettings({ rounding: '2' });
     assert.equal(events.length, 2);
   });
+
+  it('normalizes siteListMode, allowedSites, selectionChip, and manualRates and triggers content watcher', async () => {
+    const { port } = createFakeStoragePort();
+    const store = StorageModule.createStorage(port);
+    const defaults = await store.getSettings();
+    assert.equal(defaults.siteListMode, 'denylist');
+    assert.deepEqual(defaults.allowedSites, []);
+    assert.equal(defaults.selectionChip, true);
+    assert.deepEqual(defaults.manualRates, {});
+
+    const normalized = store.normalizeSettingsRecord({
+      siteListMode: 'allowlist',
+      allowedSites: ['https://www.Example.com/shop', 'invalid', 'example.com'],
+      selectionChip: false,
+      manualRates: {
+        'usd->rub': 95.5,
+        'EUR->EUR': 1,
+        'USD->12': 2,
+        'USD->EUR': -3,
+        'USD->GBP': Number.NaN,
+        'TOO->MANY->PARTS': 1,
+        __proto__: 99
+      }
+    });
+    assert.equal(normalized.siteListMode, 'allowlist');
+    assert.deepEqual(normalized.allowedSites, ['example.com']);
+    assert.equal(normalized.selectionChip, false);
+    assert.deepEqual(normalized.manualRates, { 'USD->RUB': 95.5 });
+
+    // Denylist & Allowlist site activity and toggling
+    assert.equal(
+      store.isSiteActive('ebay.com', { enabled: false, siteListMode: 'denylist' }),
+      false
+    );
+    assert.equal(
+      store.isSiteActive('ebay.com', {
+        enabled: true,
+        siteListMode: 'denylist',
+        ignoredSites: ['ebay.com']
+      }),
+      false
+    );
+    assert.equal(
+      store.isSiteActive('amazon.com', {
+        enabled: true,
+        siteListMode: 'allowlist',
+        allowedSites: ['ebay.com']
+      }),
+      false
+    );
+    assert.equal(
+      store.isSiteActive('shop.ebay.com', {
+        enabled: true,
+        siteListMode: 'allowlist',
+        allowedSites: ['ebay.com']
+      }),
+      true
+    );
+
+    const denyToggle = store.toggleSiteForMode('ebay.com', {
+      siteListMode: 'denylist',
+      ignoredSites: []
+    });
+    assert.equal(denyToggle.isActive, false);
+    assert.deepEqual(denyToggle.patch, { ignoredSites: ['ebay.com'] });
+
+    const allowToggle = store.toggleSiteForMode('https://shop.amazon.com/deal', {
+      siteListMode: 'allowlist',
+      allowedSites: []
+    });
+    assert.equal(allowToggle.isActive, true);
+    assert.deepEqual(allowToggle.patch, { allowedSites: ['shop.amazon.com'] });
+
+    /** @type {Array<{ area: string, keys: string[] }>} */
+    const events = [];
+    store.onContentRelevantChange((evt) => events.push(evt));
+    await store.saveSettings({ siteListMode: 'allowlist' });
+    await store.saveSettings({ allowedSites: ['ebay.com'] });
+    await store.saveSettings({ selectionChip: false });
+    await store.saveSettings({ manualRates: { 'USD->RUB': 97 } });
+    assert.equal(events.length, 4);
+  });
 });

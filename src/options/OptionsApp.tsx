@@ -619,6 +619,7 @@ export function OptionsApp({
                 <RatesTab
                   settings={settings}
                   secretValue={secrets[settings.rateProvider || 'auto'] || ''}
+                  currencies={currencies}
                   providers={providers}
                   i18n={i18n}
                   testStatus={testStatus}

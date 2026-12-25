@@ -56,11 +56,10 @@ export function LiveSandbox({ value, onChange, engine, settings, i18n }: LiveSan
 
   const unitRateHint = (() => {
     if (!result?.ok) return '';
-    const fromRate = engine.rates[result.from];
-    const toRate = engine.rates[result.to];
-    if (!(fromRate > 0 && toRate > 0)) return '';
+    const rawRate = engine.getUnitRate(result.from, result.to);
+    if (!Number.isFinite(rawRate) || rawRate <= 0) return '';
     const fee = result.from !== result.to ? settings.conversionFeePercent : 0;
-    const unitRate = (toRate / fromRate) * (fee > 0 ? 1 + fee / 100 : 1);
+    const unitRate = rawRate * (fee > 0 ? 1 + fee / 100 : 1);
     const feeSuffix = fee > 0 ? ` · +${fee}%` : '';
     return `1 ${result.from} = ${unitRate >= 1 ? unitRate.toFixed(2) : unitRate.toFixed(4)} ${result.to}${feeSuffix}`;
   })();

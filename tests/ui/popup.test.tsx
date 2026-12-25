@@ -364,4 +364,34 @@ describe('PopupApp (SmoothUI UX)', () => {
     expect(input.value).toBe('100');
     expect(ctx.container.querySelector('#calcSwapText')?.textContent).toBe('TRY → RUB');
   });
+
+  it('supports allowlist mode toggling and shows pinned manual rates in rate hint', async () => {
+    const user = userEvent.setup();
+    const ctx = renderPopup({
+      sync: {
+        language: 'en',
+        targetCurrency: 'RUB',
+        siteListMode: 'allowlist',
+        allowedSites: [],
+        manualRates: { 'USD->RUB': 97 }
+      },
+      activeTabs: [{ id: 22, url: 'https://shop.example.com/item' } as chrome.tabs.Tab]
+    });
+
+    await waitFor(() => {
+      expect(ctx.container.querySelector('#currentSiteDomain')?.textContent).toBe(
+        'shop.example.com'
+      );
+    });
+    expect(ctx.container.querySelector('#calcRateHint')?.textContent).toBe('1 USD = 97.00 RUB');
+    expect(ctx.container.querySelector('#currentSiteBadge')?.textContent).toContain('Paused');
+
+    const toggleSiteBtn = ctx.container.querySelector('#toggleSiteBtn') as HTMLButtonElement;
+    await user.click(toggleSiteBtn);
+    await waitFor(async () => {
+      const saved = await ctx.storage.getSettings();
+      expect(saved.allowedSites).toEqual(['shop.example.com']);
+    });
+    expect(ctx.container.querySelector('#currentSiteBadge')?.textContent).toContain('Active');
+  });
 });

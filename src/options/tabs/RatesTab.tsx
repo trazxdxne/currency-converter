@@ -1,4 +1,4 @@
-import { ExternalLink, Eye, EyeOff, Percent, Wallet } from 'lucide-react';
+import { ExternalLink, Eye, EyeOff, Percent, Pin, Wallet } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useMemo, useState } from 'react';
 import Alert from '@/components/smoothui/alert';
@@ -15,10 +15,13 @@ import {
 import Select from '@/components/smoothui/select';
 import SmoothButton from '@/components/smoothui/smooth-button';
 import Switch from '@/components/smoothui/switch';
+import { CurrencyCombobox, type CurrencyComboboxOption } from '@/ui/components/CurrencyCombobox';
+import { RemovableTagList } from '@/ui/components/RemovableTagList';
 import { SegmentedControl } from '@/ui/components/SegmentedControl';
 import { SettingsCard } from '@/ui/components/SettingsCard';
 import type {
   AuthMode,
+  CurrenciesApi,
   CustomApiConfig,
   ExtensionSettings,
   I18nApi,
@@ -29,6 +32,7 @@ import type {
 export interface RatesTabProps {
   settings: ExtensionSettings;
   secretValue: string;
+  currencies: CurrenciesApi;
   providers: ProvidersApi;
   i18n: I18nApi;
   testStatus: { state: 'hidden' | 'testing' | 'ok' | 'error'; text: string };
@@ -41,6 +45,7 @@ export interface RatesTabProps {
 export function RatesTab({
   settings,
   secretValue,
+  currencies,
   providers,
   i18n,
   testStatus,
@@ -52,6 +57,64 @@ export function RatesTab({
   const lang = settings.language || 'ru';
   const reduced = useReducedMotion();
   const [revealKey, setRevealKey] = useState(false);
+  const [manualFrom, setManualFrom] = useState(() =>
+    settings.targetCurrency === 'USD' ? 'EUR' : 'USD'
+  );
+  const [manualValue, setManualValue] = useState('');
+  const [manualError, setManualError] = useState<string | null>(null);
+
+  const manualCurrencyOptions = useMemo<CurrencyComboboxOption[]>(
+    () =>
+      currencies
+        .listSelectableCurrencies(lang)
+        .filter((item) => item.code !== settings.targetCurrency)
+        .map((item) => ({
+          code: item.code,
+          symbol: item.symbol,
+          name: item.name
+        })),
+    [currencies, lang, settings.targetCurrency]
+  );
+
+  const effectiveManualFrom =
+    manualFrom === settings.targetCurrency ? manualCurrencyOptions[0]?.code || 'USD' : manualFrom;
+
+  const manualRateItems = useMemo(
+    () =>
+      Object.entries(settings.manualRates || {}).map(([pair, val]) => {
+        const [from, to] = pair.split('->');
+        return { id: pair, label: `1 ${from} = ${val} ${to}` };
+      }),
+    [settings.manualRates]
+  );
+
+  const handleAddManualRate = () => {
+    if (!effectiveManualFrom || effectiveManualFrom === settings.targetCurrency) {
+      setManualError(i18n.t(lang, 'manualRateSameCurrencyError'));
+      return;
+    }
+    const normalizedText = manualValue.trim().replace(',', '.');
+    const parsed = Number(normalizedText);
+    if (!normalizedText || !Number.isFinite(parsed) || parsed <= 0) {
+      setManualError(i18n.t(lang, 'manualRateInvalidError'));
+      return;
+    }
+    setManualError(null);
+    const pairKey = `${effectiveManualFrom}->${settings.targetCurrency}`;
+    onPatch({
+      manualRates: {
+        ...settings.manualRates,
+        [pairKey]: parsed
+      }
+    });
+    setManualValue('');
+  };
+
+  const handleRemoveManualRate = (pairKey: string) => {
+    const next = { ...settings.manualRates };
+    delete next[pairKey];
+    onPatch({ manualRates: next });
+  };
 
   const providerId = settings.rateProvider || 'auto';
   const providerMeta = providers.getProvider(providerId);
@@ -635,6 +698,91 @@ export function RatesTab({
             </SmoothButton>
           ))}
         </div>
+      </SettingsCard>
+
+      <SettingsCard
+        id="manualRatesCard"
+        icon={<Pin className="size-4" aria-hidden="true" />}
+        title={i18n.t(lang, 'manualRatesTitle')}
+        description={i18n.t(lang, 'manualRatesSub')}
+      >
+        <div className="flex flex-col gap-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end">
+            <div className="flex flex-col gap-1">
+              <label htmlFor="manualRateCurrency" className="font-medium text-xs">
+                {i18n.t(lang, 'manualRateCurrencyLabel')}
+              </label>
+              <CurrencyCombobox
+                id="manualRateCurrency"
+                value={effectiveManualFrom}
+                options={manualCurrencyOptions}
+                searchPlaceholder={i18n.t(lang, 'searchCurrencyPlaceholder')}
+                emptyText={i18n.t(lang, 'noCurrencyMatches')}
+                onSelect={(code) => {
+                  setManualFrom(code);
+                  if (manualError) setManualError(null);
+                }}
+                compact
+                displayMode="symbol-code"
+                aria-label={i18n.t(lang, 'manualRateCurrencyLabel')}
+              />
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <label htmlFor="manualRateValue" className="font-medium text-xs">
+                {`1 ${effectiveManualFrom} = ${settings.targetCurrency}`}
+              </label>
+              <Input
+                id="manualRateValue"
+                type="text"
+                inputMode="decimal"
+                value={manualValue}
+                aria-invalid={Boolean(manualError)}
+                placeholder="95.00"
+                autoComplete="off"
+                spellCheck={false}
+                onChange={(e) => {
+                  setManualValue(e.target.value);
+                  if (manualError) setManualError(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleAddManualRate();
+                  }
+                }}
+                className="h-9 font-mono text-xs"
+              />
+            </div>
+
+            <SmoothButton
+              id="addManualRateBtn"
+              type="button"
+              variant="candy"
+              color="accent"
+              size="sm"
+              onClick={handleAddManualRate}
+              className="h-9"
+            >
+              {i18n.t(lang, 'manualRateSaveBtn')}
+            </SmoothButton>
+          </div>
+
+          {manualError && (
+            <p id="manualRateError" role="alert" className="font-medium text-foreground text-xs">
+              {manualError}
+            </p>
+          )}
+        </div>
+
+        <RemovableTagList
+          id="manualRatesList"
+          items={manualRateItems}
+          emptyText={i18n.t(lang, 'noManualRates')}
+          removeLabel={(label) => i18n.t(lang, 'removeItemAria', { item: label })}
+          onRemove={handleRemoveManualRate}
+          tagAttrName="data-manual-pair"
+        />
       </SettingsCard>
     </div>
   );

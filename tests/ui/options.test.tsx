@@ -456,4 +456,61 @@ describe('OptionsApp (5-Tab SmoothUI UX)', () => {
       );
     });
   });
+
+  it('supports allowlist mode, selection chip toggle, shortcuts card, and manual rate overrides', async () => {
+    const user = userEvent.setup();
+    const ctx = renderOptions({
+      sync: { language: 'en', targetCurrency: 'RUB', roundingStep: '1' }
+    });
+
+    await waitFor(() => {
+      expect(ctx.container.querySelector('#shortcutsCard')).toBeInTheDocument();
+    });
+    expect(ctx.container.querySelector('#shortcutsCard')?.textContent).toContain('Alt+Shift+C');
+    expect(ctx.container.querySelector('#shortcutsCard')?.textContent).toContain('Alt+Shift+X');
+
+    const chipSwitch = ctx.container.querySelector('#selectionChipSwitch') as HTMLElement;
+    await user.click(chipSwitch);
+    await waitFor(async () => {
+      const saved = await ctx.storage.getSettings();
+      expect(saved.selectionChip).toBe(false);
+    });
+
+    // Sites tab allowlist mode
+    await user.click(ctx.container.querySelector('#tab-sites') as HTMLButtonElement);
+    await user.click(screen.getByRole('button', { name: 'Allowlist' }));
+    const domainInput = ctx.container.querySelector('#newDomainInput') as HTMLInputElement;
+    await user.type(domainInput, 'shop.example.com');
+    await user.click(ctx.container.querySelector('#addDomainBtn') as HTMLButtonElement);
+    await waitFor(async () => {
+      const saved = await ctx.storage.getSettings();
+      expect(saved.siteListMode).toBe('allowlist');
+      expect(saved.allowedSites).toEqual(['shop.example.com']);
+    });
+
+    // Rates tab manual rate override
+    await user.click(ctx.container.querySelector('#tab-rates') as HTMLButtonElement);
+    const rateInput = ctx.container.querySelector('#manualRateValue') as HTMLInputElement;
+    await user.type(rateInput, '-5');
+    await user.click(ctx.container.querySelector('#addManualRateBtn') as HTMLButtonElement);
+    expect(ctx.container.querySelector('#manualRateError')?.textContent).toMatch(/positive/i);
+
+    await user.clear(rateInput);
+    await user.type(rateInput, '95.5');
+    await user.click(ctx.container.querySelector('#addManualRateBtn') as HTMLButtonElement);
+    await waitFor(async () => {
+      const saved = await ctx.storage.getSettings();
+      expect(saved.manualRates).toEqual({ 'USD->RUB': 95.5 });
+    });
+    expect(
+      ctx.container.querySelector('#manualRatesList [data-manual-pair="USD->RUB"]')
+    ).toBeInTheDocument();
+    expect(ctx.container.querySelector('#sandboxUnitRate')?.textContent).toBe('1 USD = 95.50 RUB');
+
+    await user.click(screen.getByRole('button', { name: 'Remove 1 USD = 95.5 RUB' }));
+    await waitFor(async () => {
+      const saved = await ctx.storage.getSettings();
+      expect(saved.manualRates).toEqual({});
+    });
+  });
 });

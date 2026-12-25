@@ -1,4 +1,14 @@
-import { Download, Eye, Gauge, Monitor, Moon, RotateCcw, Sun, Upload } from 'lucide-react';
+import {
+  Download,
+  Eye,
+  Gauge,
+  Keyboard,
+  Monitor,
+  Moon,
+  RotateCcw,
+  Sun,
+  Upload
+} from 'lucide-react';
 import { type ChangeEvent, useRef, useState } from 'react';
 import Alert from '@/components/smoothui/alert';
 import {
@@ -9,6 +19,7 @@ import {
 import { AlertDialog, AlertDialogAction, AlertDialogCancel } from '@/components/smoothui/dialog';
 import NotchedOption from '@/components/smoothui/notched-option';
 import SmoothButton from '@/components/smoothui/smooth-button';
+import Switch from '@/components/smoothui/switch';
 import { CurrencyCombobox, type CurrencyComboboxOption } from '@/ui/components/CurrencyCombobox';
 import { SegmentedControl } from '@/ui/components/SegmentedControl';
 import { SettingsCard } from '@/ui/components/SettingsCard';
@@ -174,6 +185,25 @@ export function GeneralTab({
             price={replaceExample}
           />
         </div>
+
+        <label
+          htmlFor="selectionChipSwitch"
+          className="mt-1 flex cursor-pointer items-center justify-between gap-3 border-border border-t pt-3"
+        >
+          <span className="flex flex-col gap-0.5">
+            <span className="font-semibold text-foreground text-xs">
+              {i18n.t(lang, 'selectionChipLabel')}
+            </span>
+            <span className="text-[11px] text-muted-foreground">
+              {i18n.t(lang, 'selectionChipDesc')}
+            </span>
+          </span>
+          <Switch
+            id="selectionChipSwitch"
+            checked={settings.selectionChip}
+            onCheckedChange={(checked) => onPatch({ selectionChip: checked })}
+          />
+        </label>
       </SettingsCard>
 
       {/* Collapsible Scanner Speed */}
@@ -215,6 +245,32 @@ export function GeneralTab({
             </div>
           </CollapsiblePanel>
         </CollapsibleRoot>
+      </SettingsCard>
+
+      {/* Keyboard Shortcuts */}
+      <SettingsCard
+        id="shortcutsCard"
+        icon={<Keyboard className="size-4" aria-hidden="true" />}
+        title={i18n.t(lang, 'shortcutsTitle')}
+        description={i18n.t(lang, 'shortcutsSub')}
+      >
+        <div className="flex flex-col gap-2 text-xs">
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-secondary/35 px-3 py-2">
+            <span className="text-foreground">{i18n.t(lang, 'shortcutToggleSite')}</span>
+            <kbd className="rounded-md border border-border bg-background px-2 py-0.5 font-mono text-[11px] text-foreground">
+              Alt+Shift+C
+            </kbd>
+          </div>
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-secondary/35 px-3 py-2">
+            <span className="text-foreground">{i18n.t(lang, 'shortcutToggleDisplay')}</span>
+            <kbd className="rounded-md border border-border bg-background px-2 py-0.5 font-mono text-[11px] text-foreground">
+              Alt+Shift+X
+            </kbd>
+          </div>
+          <p className="text-[11px] text-muted-foreground">
+            {i18n.t(lang, 'shortcutsCustomizeHint')}
+          </p>
+        </div>
       </SettingsCard>
 
       {/* Backup & Reset */}

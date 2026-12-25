@@ -90,7 +90,8 @@
   function isPluginElement(el) {
     return (
       el.getAttribute('data-cur-converted') === 'true' ||
-      el.getAttribute(TOOLTIP_EL_ATTR) === 'true'
+      el.getAttribute(TOOLTIP_EL_ATTR) === 'true' ||
+      el.getAttribute('data-cur-selection-chip') === 'true'
     );
   }
 

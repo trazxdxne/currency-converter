@@ -6,6 +6,7 @@ import '../../shared/i18n.js';
 
 export type DollarCurrency = 'USD' | 'CAD' | 'AUD' | 'NZD' | 'SGD' | 'HKD' | 'none';
 export type DisplayMode = 'append' | 'replace';
+export type SiteListMode = 'denylist' | 'allowlist';
 export type RoundingMode = 'smart' | '0' | '2' | 'none';
 export type RoundingDirection = 'round' | 'up' | 'down';
 export type RoundingStep = 'auto' | '1' | '10' | '100' | '1000';
@@ -42,6 +43,7 @@ export interface ExtensionSettings {
   enabled: boolean;
   targetCurrency: string;
   displayMode: DisplayMode;
+  selectionChip: boolean;
   rounding: RoundingMode;
   roundingDirection: RoundingDirection;
   roundingStep: RoundingStep;
@@ -55,7 +57,10 @@ export interface ExtensionSettings {
   refreshInterval: number;
   dollarCurrency: DollarCurrency;
   assumeDollarIsUSD: boolean;
+  siteListMode: SiteListMode;
   ignoredSites: string[];
+  allowedSites: string[];
+  manualRates: Record<string, number>;
   theme: ThemeMode;
   language: LanguageCode;
   rateProvider: string;
@@ -139,6 +144,7 @@ export interface CompiledEngine {
   ) => EvaluationResult;
   formatAmount: (value: number, to?: string) => string;
   formatRateTooltip: (original: string, from: string, to: string) => string;
+  getUnitRate: (from: string, to: string) => number;
 }
 
 export interface ActiveSiteState {
@@ -215,6 +221,14 @@ export interface StorageApi {
     rawUrlOrHost: unknown,
     ignoredSites?: readonly string[]
   ) => { domain: string | null; isIgnored: boolean; ignoredSites: string[] };
+  isSiteActive: (
+    hostname: unknown,
+    settings: Partial<ExtensionSettings> | null | undefined
+  ) => boolean;
+  toggleSiteForMode: (
+    rawUrlOrHost: unknown,
+    settings: Partial<ExtensionSettings> | null | undefined
+  ) => { domain: string | null; isActive: boolean; patch: Partial<ExtensionSettings> };
   normalizeSettingsRecord: (raw?: Record<string, unknown>) => ExtensionSettings;
   getSettings: () => Promise<ExtensionSettings>;
   saveSettings: (partial: Partial<ExtensionSettings>) => Promise<void>;
@@ -237,7 +251,13 @@ export interface ConverterApi {
     settings?: Partial<ExtensionSettings>;
     rates?: Record<string, number>;
   }) => CompiledEngine;
-  convert: (amount: number, from: string, to: string, rates?: Record<string, number>) => number;
+  convert: (
+    amount: number,
+    from: string,
+    to: string,
+    rates?: Record<string, number>,
+    manualRates?: Record<string, number>
+  ) => number;
 }
 
 export interface I18nApi {

@@ -10,12 +10,24 @@
 
   /** @type {ReturnType<typeof domScanner.create> | null} */
   let scanner = null;
+  /** @type {any} */
+  let chip = null;
   let unsubscribe = () => {};
   let dead = false;
 
-  function teardown() {
+  function teardownScanner() {
     if (scanner) scanner.stop();
     scanner = null;
+  }
+
+  function teardownChip() {
+    if (chip) chip.stop();
+    chip = null;
+  }
+
+  function teardown() {
+    teardownScanner();
+    teardownChip();
   }
 
   /** @param {unknown} error */
@@ -37,9 +49,37 @@
         storage.getSettings(),
         storage.getRates()
       ]);
-      const hostname = window.location.hostname || '';
-      if (!settings.enabled || storage.isDomainIgnored(hostname, settings.ignoredSites)) {
+      if (!settings.enabled) {
         teardown();
+        return;
+      }
+
+      if (ns.selectionChip && settings.selectionChip !== false) {
+        const chipEngine = converter.compile({
+          settings: { ...settings, enabledCurrencies: null, minimumAmount: 0 },
+          rates: ratesRecord.rates
+        });
+        const isEn = settings.language === 'en';
+        const copyLabel = isEn ? 'Copy' : 'Копировать';
+        const copiedLabel = isEn ? 'Copied' : 'Скопировано';
+        if (chip) {
+          chip.update({ engine: chipEngine, copyLabel, copiedLabel });
+        } else {
+          chip = ns.selectionChip.create({
+            document,
+            engine: chipEngine,
+            copyLabel,
+            copiedLabel
+          });
+          chip.start();
+        }
+      } else {
+        teardownChip();
+      }
+
+      const hostname = window.location.hostname || '';
+      if (!storage.isSiteActive(hostname, settings)) {
+        teardownScanner();
         return;
       }
       const engine = converter.compile({ settings, rates: ratesRecord.rates });

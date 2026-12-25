@@ -36,6 +36,7 @@ const SHOP_HTML = `<!doctype html>
 <body>
   <main>
     <p id="usdItem">Starter plan: $100</p>
+    <p id="rangeItem">Shipping: $10–20</p>
     <p id="multItem">Enterprise tier: $1.5k</p>
     <p id="eurDashItem">European deal: 500,- €</p>
     <p id="bareDashItem">Catalog code: 1 200,-</p>
@@ -181,6 +182,8 @@ test.describe('Unpacked MV3 Extension E2E', () => {
 
     // 1. Verify initial DOM conversion and audited false-positive guards
     await expect(shopPage.locator('#usdItem .cur-conv-rub')).toContainText('9 000 ₽');
+    await expect(shopPage.locator('#rangeItem .cur-conv-rub').nth(0)).toContainText('900 ₽');
+    await expect(shopPage.locator('#rangeItem .cur-conv-rub').nth(1)).toContainText('1 800 ₽');
     await expect(shopPage.locator('#multItem .cur-conv-rub')).toContainText('135 000 ₽');
     await expect(shopPage.locator('#eurDashItem .cur-conv-rub')).toContainText('50 000 ₽');
     await expect(shopPage.locator('#bynLowerItem .cur-conv-rub')).toContainText('330 ₽');
@@ -358,5 +361,41 @@ test.describe('Unpacked MV3 Extension E2E', () => {
     await shopPage.locator('#steamUsdItem .cur-conv-rub').hover();
     await expect(tooltip).toHaveAttribute('data-visible', 'true');
     await expect(tooltip).toContainText('$19.99 USD');
+
+    // Selection conversion chip works even on a paused site
+    await popupPage.bringToFront();
+    await popupPage.locator('#toggleSiteBtn').click();
+    await expect(shopPage.locator('.cur-conv-wrap')).toHaveCount(0);
+    await shopPage.bringToFront();
+    await shopPage.evaluate(() => {
+      const target = document.getElementById('usdItem')?.firstChild;
+      if (!target) return;
+      const range = document.createRange();
+      range.setStart(target, 14);
+      range.setEnd(target, 18);
+      const sel = window.getSelection();
+      sel?.removeAllRanges();
+      sel?.addRange(range);
+      document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    });
+    await expect(shopPage.locator('#cur-conv-selection-chip')).toHaveAttribute(
+      'data-visible',
+      'true'
+    );
+    await expect(shopPage.locator('#cur-conv-selection-chip')).toContainText('9450 ₽');
+
+    // Manual rate override + allowlist mode apply live
+    await optionsPage.bringToFront();
+    await optionsPage.locator('#tab-rates').click();
+    await optionsPage.locator('#manualRateValue').fill('100');
+    await optionsPage.locator('#addManualRateBtn').click();
+    await expect(
+      optionsPage.locator('#manualRatesList [data-manual-pair="USD->RUB"]')
+    ).toBeVisible();
+    await optionsPage.locator('#tab-sites').click();
+    await optionsPage.getByRole('button', { name: /^(Allowlist|Белый список)$/ }).click();
+    await optionsPage.locator('#newDomainInput').fill('127.0.0.1');
+    await optionsPage.locator('#addDomainBtn').click();
+    await expect(shopPage.locator('#usdItem .cur-conv-rub')).toContainText('10500 ₽');
   });
 });

@@ -39,12 +39,14 @@
 
     /**
      * @typedef {'USD' | 'CAD' | 'AUD' | 'NZD' | 'SGD' | 'HKD' | 'none'} DollarCurrency
+     * @typedef {'denylist' | 'allowlist'} SiteListMode
      *
      * @typedef {Object} ExtensionSettings
      * @property {number} schemaVersion
      * @property {boolean} enabled
      * @property {string} targetCurrency
      * @property {'append' | 'replace'} displayMode
+     * @property {boolean} selectionChip
      * @property {'smart' | '0' | '2' | 'none'} rounding
      * @property {'round' | 'up' | 'down'} roundingDirection
      * @property {'auto' | '1' | '10' | '100' | '1000'} roundingStep
@@ -58,7 +60,10 @@
      * @property {number} refreshInterval
      * @property {DollarCurrency} dollarCurrency
      * @property {boolean} assumeDollarIsUSD
+     * @property {SiteListMode} siteListMode
      * @property {string[]} ignoredSites
+     * @property {string[]} allowedSites
+     * @property {Record<string, number>} manualRates
      * @property {'system' | 'light' | 'dark'} theme
      * @property {'ru' | 'en'} language
      * @property {string} rateProvider
@@ -87,6 +92,7 @@
       enabled: true,
       targetCurrency: 'RUB',
       displayMode: 'append',
+      selectionChip: true,
       rounding: '0',
       roundingDirection: 'round',
       roundingStep: 'auto',
@@ -100,7 +106,10 @@
       refreshInterval: 60,
       dollarCurrency: 'USD',
       assumeDollarIsUSD: true,
+      siteListMode: 'denylist',
       ignoredSites: [],
+      allowedSites: [],
+      manualRates: {},
       theme: 'system',
       language: 'ru',
       rateProvider: 'auto',
@@ -162,17 +171,19 @@
       }
     }
 
+    const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
     /**
-     * Checks whether `hostname` matches or is a subdomain of any entry in `ignoredSites`.
+     * Checks whether `hostname` matches or is a subdomain of any entry in `list`.
      * @param {unknown} hostname
-     * @param {unknown} ignoredSites
+     * @param {unknown} list
      * @returns {boolean}
      */
-    function isDomainIgnored(hostname, ignoredSites) {
+    function matchesDomainList(hostname, list) {
       const host = normalizeDomain(hostname);
-      if (!host || !Array.isArray(ignoredSites)) return false;
+      if (!host || !Array.isArray(list)) return false;
 
-      for (const item of ignoredSites) {
+      for (const item of list) {
         const domain = normalizeDomain(item);
         if (!domain) continue;
         if (host === domain || host.endsWith(`.${domain}`)) {
@@ -183,17 +194,27 @@
     }
 
     /**
-     * Immutably adds or removes a domain (and any matching parent/child rule) in `ignoredSites`.
-     * @param {unknown} rawUrlOrHost
-     * @param {readonly string[]} [ignoredSites=[]]
-     * @returns {{ domain: string | null, isIgnored: boolean, ignoredSites: string[] }}
+     * Checks whether `hostname` matches or is a subdomain of any entry in `ignoredSites`.
+     * @param {unknown} hostname
+     * @param {unknown} ignoredSites
+     * @returns {boolean}
      */
-    function toggleIgnoredDomain(rawUrlOrHost, ignoredSites = []) {
+    function isDomainIgnored(hostname, ignoredSites) {
+      return matchesDomainList(hostname, ignoredSites);
+    }
+
+    /**
+     * Immutably adds or removes a domain (and any matching parent/child rule) in a domain list.
+     * @param {unknown} rawUrlOrHost
+     * @param {readonly string[]} [rawList=[]]
+     * @returns {{ domain: string | null, inList: boolean, list: string[] }}
+     */
+    function toggleDomainInList(rawUrlOrHost, rawList = []) {
       const domain = normalizeDomain(rawUrlOrHost);
-      const cleanExisting = Array.isArray(ignoredSites)
+      const cleanExisting = Array.isArray(rawList)
         ? Array.from(
             new Set(
-              ignoredSites
+              rawList
                 .map((s) => normalizeDomain(s))
                 .filter(/** @returns {d is string} */ (d) => Boolean(d))
             )
@@ -201,23 +222,106 @@
         : [];
 
       if (!domain) {
-        return { domain: null, isIgnored: false, ignoredSites: cleanExisting };
+        return { domain: null, inList: false, list: cleanExisting };
       }
 
-      const currentlyIgnored = isDomainIgnored(domain, cleanExisting);
-      if (currentlyIgnored) {
+      if (matchesDomainList(domain, cleanExisting)) {
         const filtered = cleanExisting.filter(
           (entry) =>
             domain !== entry && !domain.endsWith(`.${entry}`) && !entry.endsWith(`.${domain}`)
         );
-        return { domain, isIgnored: false, ignoredSites: filtered };
+        return { domain, inList: false, list: filtered };
       }
 
       return {
         domain,
-        isIgnored: true,
-        ignoredSites: [...cleanExisting, domain]
+        inList: true,
+        list: [...cleanExisting, domain]
       };
+    }
+
+    /**
+     * Immutably adds or removes a domain (and any matching parent/child rule) in `ignoredSites`.
+     * @param {unknown} rawUrlOrHost
+     * @param {readonly string[]} [ignoredSites=[]]
+     * @returns {{ domain: string | null, isIgnored: boolean, ignoredSites: string[] }}
+     */
+    function toggleIgnoredDomain(rawUrlOrHost, ignoredSites = []) {
+      const res = toggleDomainInList(rawUrlOrHost, ignoredSites);
+      return { domain: res.domain, isIgnored: res.inList, ignoredSites: res.list };
+    }
+
+    /**
+     * Returns whether automatic conversion is active for `hostname` under `settings`.
+     * @param {unknown} hostname
+     * @param {Partial<ExtensionSettings> | null | undefined} settings
+     * @returns {boolean}
+     */
+    function isSiteActive(hostname, settings) {
+      if (!settings?.enabled) return false;
+      if (settings.siteListMode === 'allowlist') {
+        return matchesDomainList(hostname, settings.allowedSites);
+      }
+      return !matchesDomainList(hostname, settings.ignoredSites);
+    }
+
+    /**
+     * Toggles `rawUrlOrHost` in the active list for `settings.siteListMode`.
+     * @param {unknown} rawUrlOrHost
+     * @param {Partial<ExtensionSettings> | null | undefined} settings
+     * @returns {{ domain: string | null, isActive: boolean, patch: Partial<ExtensionSettings> }}
+     */
+    function toggleSiteForMode(rawUrlOrHost, settings) {
+      if (settings?.siteListMode === 'allowlist') {
+        const res = toggleDomainInList(rawUrlOrHost, settings.allowedSites);
+        return {
+          domain: res.domain,
+          isActive: res.inList,
+          patch: { allowedSites: res.list }
+        };
+      }
+      const res = toggleDomainInList(rawUrlOrHost, settings?.ignoredSites);
+      return {
+        domain: res.domain,
+        isActive: !res.inList,
+        patch: { ignoredSites: res.list }
+      };
+    }
+
+    /**
+     * Sanitizes a manual rates map keyed by `"FROM->TO"`.
+     * @param {unknown} raw
+     * @returns {Record<string, number>}
+     */
+    function sanitizeManualRates(raw) {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+      /** @type {Record<string, number>} */
+      const out = {};
+      for (const [key, value] of Object.entries(raw)) {
+        if (FORBIDDEN_KEYS.has(key)) continue;
+        const parts = key.split('->');
+        if (parts.length !== 2) continue;
+        const from = Currencies.normalizeCurrencyCode(parts[0]);
+        const to = Currencies.normalizeCurrencyCode(parts[1]);
+        if (!from || !to || from === to) continue;
+        if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+          out[`${from}->${to}`] = value;
+        }
+      }
+      return out;
+    }
+
+    /** @param {unknown} rawList */
+    function normalizeDomainArray(rawList) {
+      return Array.isArray(rawList)
+        ? Array.from(
+            new Set(
+              rawList
+                .map((s) => normalizeDomain(s))
+                .filter(/** @returns {d is string} */ (d) => Boolean(d))
+            )
+          )
+        : [];
     }
 
     /** @param {Record<string, any>} raw */
@@ -227,15 +331,9 @@
             .map((c) => Currencies.normalizeCurrencyCode(c))
             .filter(/** @returns {c is string} */ (c) => Boolean(c))
         : [...Currencies.DEFAULT_ENABLED_CURRENCIES];
-      const ignoredSites = Array.isArray(raw.ignoredSites)
-        ? Array.from(
-            new Set(
-              raw.ignoredSites
-                .map((s) => normalizeDomain(s))
-                .filter(/** @returns {d is string} */ (d) => Boolean(d))
-            )
-          )
-        : [];
+      const ignoredSites = normalizeDomainArray(raw.ignoredSites);
+      const allowedSites = normalizeDomainArray(raw.allowedSites);
+      const manualRates = sanitizeManualRates(raw.manualRates);
       const customCurrencies = Array.isArray(raw.customCurrencies)
         ? raw.customCurrencies
             .map((item) => {
@@ -245,7 +343,7 @@
             })
             .filter(/** @returns {x is CustomCurrency} */ (x) => Boolean(x))
         : [];
-      return { enabledCurrencies, ignoredSites, customCurrencies };
+      return { enabledCurrencies, ignoredSites, allowedSites, manualRates, customCurrencies };
     }
 
     const ALLOWED_THOUSAND_SEPARATORS = new Set([' ', '.', ',', '']);
@@ -332,6 +430,7 @@
         targetCurrency:
           Currencies.normalizeCurrencyCode(raw.targetCurrency) || DEFAULT_SETTINGS.targetCurrency,
         displayMode: raw.displayMode === 'replace' ? 'replace' : 'append',
+        selectionChip: raw.selectionChip !== false,
         ...formatting,
         conversionFeePercent:
           Number.isFinite(feeRaw) && feeRaw >= 0 ? Math.min(50, Math.round(feeRaw * 100) / 100) : 0,
@@ -346,6 +445,7 @@
             : DEFAULT_SETTINGS.refreshInterval,
         dollarCurrency,
         assumeDollarIsUSD: dollarCurrency !== 'none',
+        siteListMode: raw.siteListMode === 'allowlist' ? 'allowlist' : 'denylist',
         theme: ['system', 'light', 'dark'].includes(raw.theme) ? raw.theme : 'system',
         language: raw.language === 'en' ? 'en' : 'ru',
         rateProvider: Providers.isValidProviderId(raw.rateProvider) ? raw.rateProvider : 'auto',
@@ -729,6 +829,8 @@
         normalizeDomain,
         isDomainIgnored,
         toggleIgnoredDomain,
+        isSiteActive,
+        toggleSiteForMode,
         normalizeSettingsRecord,
         getSettings,
         saveSettings,

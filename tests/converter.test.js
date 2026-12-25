@@ -582,3 +582,118 @@ describe('CurrencyExt.converter - evaluate() for Quick Calculator & Live Sandbox
     assert.equal(explicitOverride.fromSymbol, '£');
   });
 });
+
+describe('CurrencyExt.converter - Price Ranges & Manual Rate Overrides', () => {
+  const rangeEngine = Converter.compile({
+    settings: {
+      targetCurrency: 'RUB',
+      rounding: '0',
+      roundingStep: '1',
+      thousandSeparator: ' ',
+      decimalSeparator: ',',
+      enabledCurrencies: ['USD', 'EUR', 'AMD']
+    },
+    rates: MOCK_RATES
+  });
+
+  it('converts both bounds in prefix and suffix price ranges', () => {
+    const cases = [
+      ['$10–20', [900, 1800], 'USD'],
+      ['$10 - 20', [900, 1800], 'USD'],
+      ['$1.5k - 2.5k', [135000, 225000], 'USD'],
+      ['50 - 100 EUR', [Math.round((50 / 0.92) * 90), Math.round((100 / 0.92) * 90)], 'EUR'],
+      ['100—200 €', [Math.round((100 / 0.92) * 90), Math.round((200 / 0.92) * 90)], 'EUR'],
+      ['500,- - 600,- €', [Math.round((500 / 0.92) * 90), Math.round((600 / 0.92) * 90)], 'EUR']
+    ];
+    for (const [input, expected, from] of cases) {
+      const matches = rangeEngine.scanText(/** @type {string} */ (input));
+      assert.equal(matches.length, 2, `Expected 2 matches for "${input}"`);
+      assert.equal(matches[0].from, from);
+      assert.equal(matches[1].from, from);
+      assert.equal(Math.round(matches[0].converted), /** @type {number[]} */ (expected)[0]);
+      assert.equal(Math.round(matches[1].converted), /** @type {number[]} */ (expected)[1]);
+    }
+  });
+
+  it('does not propagate range tokens across units, dates, stop words, or hardware tokens', () => {
+    assert.equal(rangeEngine.scanText('$10 - 30%').length, 1);
+    assert.equal(rangeEngine.scanText('Pro $10 - 2 seats').length, 1);
+    assert.equal(rangeEngine.scanText('2026-10-20 USD').length, 1);
+    assert.equal(rangeEngine.scanText('Order 4281 - 19.99 USD').length, 1);
+    assert.equal(rangeEngine.scanText('500 AMD Ryzen - 700 AMD').length, 1);
+    assert.equal(rangeEngine.scanText('$50 - 20').length, 1);
+    assert.equal(rangeEngine.scanText('$10 - 20 - 30').length, 1);
+    // Sibling text node barrier check
+    assert.equal(rangeEngine.scanText('$10–20', { textAfterNode: '%' }).length, 1);
+    // Disabled currency endpoint must remain excluded instead of inheriting USD
+    const usdOnly = Converter.compile({
+      settings: { targetCurrency: 'RUB', enabledCurrencies: ['USD'] },
+      rates: MOCK_RATES
+    });
+    assert.equal(usdOnly.scanText('$10–20 €').length, 1);
+    assert.equal(usdOnly.scanText('$10–20', { textAfterNode: ' USD' }).length, 2);
+    assert.equal(usdOnly.scanText('$10–20').length, 2);
+    // Different enabled trailing currency must block forward USD propagation
+    const mixedTrailing = rangeEngine.scanText('$10–20', { textAfterNode: ' EUR' });
+    assert.equal(mixedTrailing.length, 1);
+    assert.equal(mixedTrailing[0].from, 'USD');
+    assert.equal(rangeEngine.scanText('$10–20', { textAfterNode: ' USD' }).length, 2);
+    // Disabled leading currency must block backward EUR propagation
+    const eurOnly = Converter.compile({
+      settings: { targetCurrency: 'RUB', enabledCurrencies: ['EUR'] },
+      rates: MOCK_RATES
+    });
+    const disabledLeading = eurOnly.scanText('$10–20 €');
+    assert.equal(disabledLeading.length, 1);
+    assert.equal(disabledLeading[0].from, 'EUR');
+    // Tokens owned by adjacent candidates must not block propagation
+    assert.deepEqual(
+      rangeEngine.scanText('5 USD 10–20 EUR').map((m) => m.from),
+      ['USD', 'EUR', 'EUR']
+    );
+    assert.deepEqual(
+      rangeEngine.scanText('$10–20, €30').map((m) => m.from),
+      ['USD', 'USD', 'EUR']
+    );
+  });
+
+  it('applies direct and inverse manual rate overrides without affecting unrelated pairs', () => {
+    const manual = Converter.compile({
+      settings: {
+        targetCurrency: 'RUB',
+        rounding: '0',
+        roundingStep: '1',
+        conversionFeePercent: 2,
+        manualRates: {
+          'USD->RUB': 100,
+          'BAD->PAIR': -5,
+          'RUB->RUB': 2,
+          __proto__: 999
+        }
+      },
+      rates: MOCK_RATES
+    });
+
+    assert.equal(manual.getUnitRate('USD', 'RUB'), 100);
+    assert.equal(manual.getUnitRate('RUB', 'USD'), 0.01);
+    assert.equal(manual.getUnitRate('EUR', 'RUB'), MOCK_RATES.RUB / MOCK_RATES.EUR);
+    assert.equal(manual.formatRateTooltip('$1', 'USD', 'RUB'), '$1 (102,00 ₽ · +2%)');
+
+    const match = manual.scanText('$10');
+    assert.equal(match.length, 1);
+    assert.equal(match[0].formatted, '1 020 ₽');
+
+    const inverseEval = manual.evaluate('1000 RUB', {
+      ignoreEnabledFilter: true,
+      swapped: false
+    });
+    assert.equal(inverseEval.ok, true);
+    const invManual = manual.withPatch({ settings: { targetCurrency: 'USD' } });
+    const back = invManual.evaluate('1000 RUB', { ignoreEnabledFilter: true });
+    assert.equal(back.ok, true);
+    assert.equal(Math.round(back.converted * 100) / 100, 10.2);
+
+    assert.equal(Converter.convert(5, 'USD', 'RUB', MOCK_RATES, { 'USD->RUB': 95 }), 475);
+    assert.equal(Converter.convert(190, 'RUB', 'USD', MOCK_RATES, { 'USD->RUB': 95 }), 2);
+  });
+});

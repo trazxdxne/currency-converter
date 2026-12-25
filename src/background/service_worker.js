@@ -4,7 +4,8 @@ importScripts(
   '../shared/currencies.js',
   '../shared/providers.js',
   '../shared/storage.js',
-  'rate_service.js'
+  'rate_service.js',
+  'command_handler.js'
 );
 
 const swExt = /** @type {any} */ (globalThis).CurrencyExt;
@@ -15,6 +16,11 @@ const service = swExt.rateService.create({
   alarms: chrome.alarms,
   providers: swExt.providers,
   permissions: chrome.permissions,
+  logger: console
+});
+const commands = swExt.commandHandler.create({
+  storage: swExt.storage,
+  tabs: chrome.tabs,
   logger: console
 });
 
@@ -45,4 +51,10 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
     sendResponse({ success: false });
   });
   return true;
+});
+
+chrome.commands?.onCommand?.addListener((command, tab) => {
+  commands.handleCommand(command, tab).catch((/** @type {unknown} */ error) => {
+    console.warn('command failed', error);
+  });
 });

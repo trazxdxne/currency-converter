@@ -189,11 +189,10 @@ export function PopupApp({
   const displayPair = useMemo(() => {
     const activeFrom = evalResult.ok ? evalResult.from : fromCode;
     const activeTo = evalResult.ok ? evalResult.to : toCode;
-    const fromRate = ratesData.rates[activeFrom];
-    const toRate = ratesData.rates[activeTo];
+    const rawRate = calcEngine.getUnitRate(activeFrom, activeTo);
     const fee = activeFrom !== activeTo ? settings.conversionFeePercent : 0;
     const unitRate =
-      fromRate > 0 && toRate > 0 ? (toRate / fromRate) * (fee > 0 ? 1 + fee / 100 : 1) : null;
+      Number.isFinite(rawRate) && rawRate > 0 ? rawRate * (fee > 0 ? 1 + fee / 100 : 1) : null;
     const feeSuffix = fee > 0 ? ` · +${fee}%` : '';
     return {
       from: activeFrom,
@@ -205,12 +204,13 @@ export function PopupApp({
           ? `1 ${activeFrom} = ${unitRate >= 1 ? unitRate.toFixed(2) : unitRate.toFixed(4)} ${activeTo}${feeSuffix}`
           : ''
     };
-  }, [evalResult, fromCode, ratesData.rates, settings.conversionFeePercent, toCode]);
+  }, [calcEngine, evalResult, fromCode, settings.conversionFeePercent, toCode]);
 
-  const isSiteIgnored =
+  const isSiteActive =
     siteState.kind === 'web' &&
     Boolean(siteState.domain) &&
-    storage.isDomainIgnored(siteState.domain, settings.ignoredSites);
+    storage.isSiteActive(siteState.domain, settings);
+  const isSiteIgnored = !isSiteActive;
 
   const activeError = warningError ?? ratesData.lastError;
   const showAttribution = ratesData.source === 'open_er_api' || ratesData.source === 'public_api';
@@ -225,10 +225,10 @@ export function PopupApp({
 
   const handleToggleSite = useCallback(async () => {
     if (siteState.kind !== 'web' || !siteState.domain) return;
-    const toggled = storage.toggleIgnoredDomain(siteState.domain, settings.ignoredSites);
-    setSettings((prev) => ({ ...prev, ignoredSites: toggled.ignoredSites }));
-    await storage.saveSettings({ ignoredSites: toggled.ignoredSites });
-  }, [settings.ignoredSites, siteState.domain, siteState.kind, storage]);
+    const toggled = storage.toggleSiteForMode(siteState.domain, settings);
+    setSettings((prev) => ({ ...prev, ...toggled.patch }));
+    await storage.saveSettings(toggled.patch);
+  }, [settings, siteState.domain, siteState.kind, storage]);
 
   const handleTargetCurrencyChange = useCallback(
     async (nextTarget: string) => {
