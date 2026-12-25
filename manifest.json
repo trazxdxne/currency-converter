@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Currency Converter",
-  "version": "26.1225.17592",
+  "version": "26.1225.18242",
   "description": "Automatically converts prices on web pages into your chosen currency.",
   "author": "trazxdxne",
   "homepage_url": "https://github.com/trazxdxne/currency-converter",
