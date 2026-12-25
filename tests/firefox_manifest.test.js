@@ -1,5 +1,6 @@
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -114,6 +115,15 @@ describe('Firefox Manifest V3 generator', () => {
     assert.deepEqual(fx.permissions, CHROMIUM_MANIFEST.permissions);
     assert.deepEqual(fx.host_permissions, CHROMIUM_MANIFEST.host_permissions);
     assert.deepEqual(fx.optional_host_permissions, CHROMIUM_MANIFEST.optional_host_permissions);
+    assert.deepEqual(fx.content_security_policy, CHROMIUM_MANIFEST.content_security_policy);
+    assert.equal(
+      fx.host_permissions.includes(
+        'https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/*'
+      ),
+      true
+    );
+    assert.equal(fx.host_permissions.includes('https://cdn.jsdelivr.net/*'), false);
+    assert.deepEqual(fx.content_scripts[0].matches, ['http://*/*', 'https://*/*']);
     assert.deepEqual(fx.commands, CHROMIUM_MANIFEST.commands);
   });
 
@@ -158,6 +168,7 @@ describe('Firefox browser.* runtime compatibility', () => {
 
     const sandbox = vm.createContext({
       console: { warn() {}, log() {}, error() {} },
+      location: { protocol: 'moz-extension:' },
       URL,
       AbortSignal,
       setTimeout,
@@ -199,6 +210,8 @@ describe('Firefox browser.* runtime compatibility', () => {
           }
         },
         runtime: {
+          id: 'currency-converter@trazxdxne.github.io',
+          getURL: (/** @type {string} */ p) => `moz-extension://test-uuid/${p}`,
           onInstalled: {
             /** @param {any} fn */
             addListener(fn) {
@@ -250,8 +263,35 @@ describe('Firefox browser.* runtime compatibility', () => {
     alarmListeners[0]({ name: 'refresh_rates' });
     await new Promise((r) => setTimeout(r, 20));
 
+    // Untrusted webpage content script and external senders must be rejected
+    assert.equal(
+      messageListeners[0](
+        { action: 'refreshRates' },
+        {
+          id: 'currency-converter@trazxdxne.github.io',
+          url: 'https://evil.example/',
+          tab: { id: 1, url: 'https://evil.example/' },
+          frameId: 0
+        },
+        () => {}
+      ),
+      false
+    );
+    assert.equal(
+      messageListeners[0]({ action: 'refreshRates' }, {}, () => {}),
+      false
+    );
+
     const refreshReply = await new Promise((resolve) => {
-      const handled = messageListeners[0]({ action: 'refreshRates' }, {}, resolve);
+      const handled = messageListeners[0](
+        { action: 'refreshRates' },
+        {
+          id: 'currency-converter@trazxdxne.github.io',
+          url: 'moz-extension://test-uuid/src/popup/popup.html',
+          frameId: 0
+        },
+        resolve
+      );
       assert.equal(handled, true);
     });
     assert.equal(/** @type {any} */ (refreshReply).success, true);
@@ -269,8 +309,9 @@ describe('Firefox browser.* runtime compatibility', () => {
     const sandbox = vm.createContext({
       console: { warn() {}, log() {}, error() {} },
       URL,
+      location: { protocol: 'https:', hostname: 'www.shop.example.com' },
       window: {
-        location: { hostname: 'www.shop.example.com' },
+        location: { protocol: 'https:', hostname: 'www.shop.example.com' },
         addEventListener() {}
       },
       document: {
@@ -280,6 +321,7 @@ describe('Firefox browser.* runtime compatibility', () => {
       browser: {
         storage: storageStub.storage,
         runtime: {
+          id: 'currency-converter@trazxdxne.github.io',
           onMessage: {
             /** @param {any} fn */
             addListener(fn) {
@@ -289,6 +331,7 @@ describe('Firefox browser.* runtime compatibility', () => {
         }
       }
     });
+    sandbox.window.top = sandbox.window;
     sandbox.globalThis = sandbox;
 
     const files = [
@@ -311,10 +354,31 @@ describe('Firefox browser.* runtime compatibility', () => {
     assert.equal(msgListeners.length, 1);
     /** @type {any} */
     let reply = null;
-    msgListeners[0]({ action: 'getPageDomain' }, {}, (res) => {
-      reply = res;
-    });
+    msgListeners[0](
+      { action: 'getPageDomain' },
+      { id: 'currency-converter@trazxdxne.github.io' },
+      (res) => {
+        reply = res;
+      }
+    );
     assert.equal(reply?.domain, 'shop.example.com');
+
+    // Cross-origin subframe must not answer getPageDomain
+    sandbox.window.top = {};
+    let iframeReply = null;
+    msgListeners[0](
+      { action: 'getPageDomain' },
+      { id: 'currency-converter@trazxdxne.github.io' },
+      (res) => {
+        iframeReply = res;
+      }
+    );
+    assert.equal(iframeReply, null);
+
+    // Content script context must never access provider secrets
+    await sandbox.CurrencyExt.storage.saveProviderSecret('custom', 'should-not-write');
+    assert.deepEqual(Object.keys(await sandbox.CurrencyExt.storage.getProviderSecrets()), []);
+    assert.equal(await sandbox.CurrencyExt.storage.getAppId(), '');
   });
 });
 
@@ -384,6 +448,11 @@ describe('POSIX ZIP/XPI packager', () => {
 
       write('manifest.json', JSON.stringify({ version: '1.2.3', name: 'Test' }));
       write('src/app.js', 'console.log(1);');
+      write('.github/workflows/ci.yml', 'name: CI\n');
+      write('.env', 'SECRET=1');
+      write('.env.local', 'SECRET=2');
+      write('private.key', 'SECRET=3');
+      write('.vscode/settings.json', '{}');
       write('debug.log', 'skip');
       write('node_modules/pkg/index.js', 'skip');
       write('.git/HEAD', 'skip');
@@ -394,7 +463,7 @@ describe('POSIX ZIP/XPI packager', () => {
       const sourceNames = collectSourceEntries(tmp)
         .map((e) => e.name)
         .sort();
-      assert.deepEqual(sourceNames, ['manifest.json', 'src/app.js']);
+      assert.deepEqual(sourceNames, ['.github/workflows/ci.yml', 'manifest.json', 'src/app.js']);
 
       const distNames = collectDirectoryEntries(path.join(tmp, 'dist')).map((e) => e.name);
       assert.deepEqual(distNames, ['manifest.json']);
@@ -405,6 +474,22 @@ describe('POSIX ZIP/XPI packager', () => {
       assert.equal(fs.existsSync(out.firefoxXpi), true);
       assert.equal(fs.existsSync(out.sourceZip), true);
       assert.equal(fs.existsSync(path.join(tmp, 'dist-packages', 'stale.zip')), false);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('uses git ls-files in a git repository so untracked local files never enter source archives', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cur-conv-git-pkg-'));
+    try {
+      execFileSync('git', ['init'], { cwd: tmp, stdio: 'ignore' });
+      fs.writeFileSync(path.join(tmp, 'manifest.json'), '{"version":"1.0.0"}', 'utf8');
+      fs.writeFileSync(path.join(tmp, 'untracked-secret.txt'), 'do-not-bundle', 'utf8');
+      fs.writeFileSync(path.join(tmp, '.env'), 'TOKEN=abc', 'utf8');
+      execFileSync('git', ['add', 'manifest.json'], { cwd: tmp, stdio: 'ignore' });
+
+      const names = collectSourceEntries(tmp).map((e) => e.name);
+      assert.deepEqual(names, ['manifest.json']);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

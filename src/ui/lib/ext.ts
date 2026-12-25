@@ -174,7 +174,8 @@ export interface TabsPort {
   query?: (queryInfo: { active: boolean; currentWindow: boolean }) => Promise<chrome.tabs.Tab[]>;
   sendMessage?: (
     tabId: number,
-    message: Record<string, unknown>
+    message: Record<string, unknown>,
+    options?: { frameId?: number }
   ) => Promise<{ domain?: string } | undefined> | undefined;
 }
 
@@ -317,7 +318,9 @@ export async function resolveActiveSite(
     }
 
     if (typeof tab.id === 'number' && typeof tabs.sendMessage === 'function') {
-      const reply = await Promise.resolve(tabs.sendMessage(tab.id, { action: 'getPageDomain' }));
+      const reply = await Promise.resolve(
+        tabs.sendMessage(tab.id, { action: 'getPageDomain' }, { frameId: 0 })
+      );
       const domain = reply?.domain ? storage.normalizeDomain(reply.domain) : null;
       if (domain) return { kind: 'web', domain };
     }
@@ -389,9 +392,11 @@ export function getChromeTabs(): TabsPort | null {
         : undefined,
     sendMessage:
       typeof tabsApi.sendMessage === 'function'
-        ? (tabId: number, message: Record<string, unknown>) =>
+        ? (tabId: number, message: Record<string, unknown>, options?: { frameId?: number }) =>
             Promise.resolve(
-              tabsApi.sendMessage(tabId, message) as Promise<{ domain?: string } | undefined>
+              (options
+                ? tabsApi.sendMessage(tabId, message, options)
+                : tabsApi.sendMessage(tabId, message)) as Promise<{ domain?: string } | undefined>
             )
         : undefined
   };

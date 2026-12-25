@@ -3,6 +3,7 @@
  * Zero-dependency POSIX ZIP/XPI packager for Chromium, Firefox AMO, and AMO source review.
  * Always writes forward-slash entry paths, UTF-8 flag 0x0800, and Unix 0644 file modes.
  */
+const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const zlib = require('node:zlib');
@@ -18,6 +19,9 @@ const SOURCE_EXCLUDED_DIRS = new Set([
   'playwright-report',
   'blob-report'
 ]);
+
+const SENSITIVE_FILE_RE = /\.(?:log|pem|key|p12|pfx|crt|swp|swo)$/i;
+const IGNORED_BASENAMES = new Set(['.DS_Store', 'Thumbs.db']);
 
 const CRC32_TABLE = (() => {
   const table = new Uint32Array(256);
@@ -51,6 +55,18 @@ function crc32(buf) {
  */
 function toPosixEntryPath(rawPath) {
   return String(rawPath).replace(/\\/g, '/').replace(/^\/+/, '');
+}
+
+/**
+ * Returns true for environment, key, log, or OS metadata files that must never enter source archives.
+ * @param {string} relPath
+ * @returns {boolean}
+ */
+function isSensitiveSourceFile(relPath) {
+  const base = path.posix.basename(toPosixEntryPath(relPath));
+  if (base === '.env' || base.startsWith('.env.')) return true;
+  if (IGNORED_BASENAMES.has(base)) return true;
+  return SENSITIVE_FILE_RE.test(base);
 }
 
 /**
@@ -136,11 +152,16 @@ function createZipBuffer(rawEntries) {
 /**
  * Recursively collects files under `baseDir` using an optional filter predicate.
  * @param {string} baseDir
- * @param {{ excludeDirs?: Set<string>, excludeFile?: (relPath: string) => boolean }} [options]
+ * @param {{
+ *   excludeDirs?: Set<string>,
+ *   excludeDir?: (name: string, relPath: string) => boolean,
+ *   excludeFile?: (relPath: string) => boolean
+ * }} [options]
  * @returns {Array<{ name: string, data: Buffer }>}
  */
 function collectDirectoryEntries(baseDir, options = {}) {
   const excludeDirs = options.excludeDirs || new Set();
+  const excludeDir = options.excludeDir || (() => false);
   const excludeFile = options.excludeFile || (() => false);
   /** @type {Array<{ name: string, data: Buffer }>} */
   const entries = [];
@@ -152,7 +173,7 @@ function collectDirectoryEntries(baseDir, options = {}) {
       const absPath = path.join(currentDir, item.name);
       const relPosix = toPosixEntryPath(path.relative(baseDir, absPath));
       if (item.isDirectory()) {
-        if (excludeDirs.has(item.name)) continue;
+        if (excludeDirs.has(item.name) || excludeDir(item.name, relPosix)) continue;
         walk(absPath);
       } else if (item.isFile()) {
         if (excludeFile(relPosix)) continue;
@@ -169,14 +190,60 @@ function collectDirectoryEntries(baseDir, options = {}) {
 }
 
 /**
+ * Collects git-tracked source files when `rootDir` is a git worktree root.
+ * Returns `null` when `rootDir` is not a git repository root.
+ * @param {string} rootDir
+ * @returns {Array<{ name: string, data: Buffer }> | null}
+ */
+function collectGitTrackedEntries(rootDir) {
+  try {
+    const topLevel = execFileSync('git', ['rev-parse', '--show-toplevel'], {
+      cwd: rootDir,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore']
+    }).trim();
+    const canonical = (/** @type {string} */ p) => {
+      const resolved = fs.realpathSync.native(p);
+      return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+    };
+    if (!topLevel || canonical(topLevel) !== canonical(rootDir)) {
+      return null;
+    }
+    const raw = execFileSync('git', ['ls-files', '-z'], {
+      cwd: rootDir,
+      stdio: ['ignore', 'pipe', 'ignore']
+    });
+    const relPaths = raw.toString('utf8').split('\0').filter(Boolean);
+    /** @type {Array<{ name: string, data: Buffer }>} */
+    const entries = [];
+    for (const rel of relPaths) {
+      const posixPath = toPosixEntryPath(rel);
+      if (isSensitiveSourceFile(posixPath)) continue;
+      const absPath = path.join(rootDir, rel);
+      if (!fs.existsSync(absPath) || !fs.statSync(absPath).isFile()) continue;
+      entries.push({ name: posixPath, data: fs.readFileSync(absPath) });
+    }
+    return entries;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Collects clean repository source files for AMO source review submission.
+ * Prefers git-tracked files to avoid bundling untracked secrets or local artifacts.
  * @param {string} rootDir
  * @returns {Array<{ name: string, data: Buffer }>}
  */
 function collectSourceEntries(rootDir) {
+  const tracked = collectGitTrackedEntries(rootDir);
+  if (tracked !== null) {
+    return tracked;
+  }
   return collectDirectoryEntries(rootDir, {
     excludeDirs: SOURCE_EXCLUDED_DIRS,
-    excludeFile: (relPath) => relPath.endsWith('.log')
+    excludeDir: (name) => name.startsWith('.') && name !== '.github',
+    excludeFile: isSensitiveSourceFile
   });
 }
 
@@ -221,6 +288,7 @@ if (require.main === module) {
 module.exports = {
   crc32,
   toPosixEntryPath,
+  isSensitiveSourceFile,
   createZipBuffer,
   collectDirectoryEntries,
   collectSourceEntries,

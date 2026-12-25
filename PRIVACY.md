@@ -13,12 +13,13 @@ Price detection and currency conversion run entirely locally inside the browser 
 ## Browser Storage
 
 - `storage.sync` stores user preferences: target currency, enabled source currencies, display mode, formatting options, theme, language, site pause and allowlist rules, pinned manual rates, and selected provider ID.
-- `storage.local` stores cached exchange rates, refresh timestamps, and optional user-provided API keys. API keys remain local to the device and never sync.
+- `storage.local` stores cached exchange rates, refresh timestamps, and transient UI state.
+- Extension-origin IndexedDB stores optional user-provided API keys isolated from webpages and content scripts. API keys remain local to the device and never sync.
 
 ## Network Requests
 
-- By default, the extension sends read-only HTTPS GET requests for public exchange rates to `cdn.jsdelivr.net`, `latest.currency-api.pages.dev`, `open.er-api.com`, and `api.frankfurter.dev`.
-- Optional rate providers and custom HTTPS JSON API endpoints are contacted only after the user selects them and grants per-origin host permission. Switching away from a custom endpoint revokes its optional host permission automatically.
+- By default, the extension sends read-only HTTPS GET requests without cookies or referrer headers for public exchange rates to `cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/*`, `latest.currency-api.pages.dev`, `open.er-api.com`, and `api.frankfurter.dev`.
+- Optional rate providers and custom HTTPS JSON API endpoints are contacted only after the user selects them and grants per-origin host permission. Switching away from an optional provider or custom endpoint revokes its optional host permission automatically.
 
 ## Contact
 

@@ -91,11 +91,13 @@ function renderPopup({
     }
   };
 
+  const sentTabOptions: Array<{ frameId?: number } | undefined> = [];
   const tabs: TabsPort = {
     async query() {
       return activeTabs;
     },
-    sendMessage(_tabId, msg) {
+    sendMessage(_tabId, msg, options) {
+      sentTabOptions.push(options);
       if (msg.action === 'getPageDomain') {
         if (!pageDomainReply) {
           return Promise.reject(new Error('No receiving end'));
@@ -125,7 +127,8 @@ function renderPopup({
     state,
     openOptionsPage,
     clipboardWrite,
-    clipboardRead
+    clipboardRead,
+    sentTabOptions
   };
 }
 
@@ -180,6 +183,7 @@ describe('PopupApp (SmoothUI UX)', () => {
     expect(fallbackCtx.container.querySelector('#currentSiteBadge')?.textContent).toContain(
       'Paused'
     );
+    expect(fallbackCtx.sentTabOptions).toEqual([{ frameId: 0 }]);
     fallbackCtx.unmount();
 
     const sysCtx = renderPopup({

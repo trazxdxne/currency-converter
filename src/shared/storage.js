@@ -30,6 +30,26 @@
     const APP_ID_LOCAL_KEY = 'appId';
     const PROVIDER_SECRETS_KEY = 'providerSecrets';
     const LAST_RATE_ERROR_KEY = 'lastRateError';
+    const SECRET_DB_NAME = 'currency_converter_secrets';
+    const SECRET_STORE_NAME = 'kv';
+    const SECRET_RECORD_KEY = 'providerSecrets';
+    const TRUSTED_EXTENSION_PROTOCOLS = new Set(['chrome-extension:', 'moz-extension:']);
+    const MAX_DOMAIN_INPUT_LEN = 2048;
+    const MAX_HOSTNAME_LEN = 253;
+    const MAX_SITES = 500;
+    const MAX_MANUAL_RATES = 200;
+    const MAX_ENABLED_CURRENCIES = 250;
+    const MAX_CUSTOM_CURRENCIES = 100;
+    const MAX_CUSTOM_SYMBOL_LEN = 12;
+    /** @param {string} value */
+    function hasControlChars(value) {
+      for (let i = 0; i < value.length; i++) {
+        const c = value.charCodeAt(i);
+        if (c < 0x20 || c === 0x7f) return true;
+      }
+      return false;
+    }
+    const SECRET_CONTROL_RE = /[\r\n\0]/;
 
     /**
      * @typedef {Object} CustomCurrency
@@ -84,6 +104,12 @@
      * @property {StorageAreaPort} sync
      * @property {StorageAreaPort} local
      * @property {{ addListener: (fn: (changes: Record<string, any>, area: string) => void) => void, removeListener: (fn: (changes: Record<string, any>, area: string) => void) => void }} [onChanged]
+     */
+
+    /**
+     * @typedef {Object} SecretStorePort
+     * @property {() => Promise<Record<string, string>>} getAll
+     * @property {(map: Record<string, string>) => Promise<void>} setAll
      */
 
     /** @type {Readonly<ExtensionSettings>} */
@@ -149,7 +175,7 @@
      * @returns {string | null}
      */
     function normalizeDomain(rawInput) {
-      if (typeof rawInput !== 'string') return null;
+      if (typeof rawInput !== 'string' || rawInput.length > MAX_DOMAIN_INPUT_LEN) return null;
       const trimmed = rawInput.trim().toLowerCase();
       if (!trimmed || /\s/.test(trimmed)) return null;
 
@@ -160,7 +186,7 @@
           return null;
         }
         const host = parsed.hostname.replace(/\.+$/, '').replace(/^www\./, '');
-        if (!host) return null;
+        if (!host || host.length > MAX_HOSTNAME_LEN) return null;
         if (host === 'localhost') return 'localhost';
         if (!host.includes('.') || !/^[a-z0-9.-]+$/.test(host) || host.length < 3) {
           return null;
@@ -297,7 +323,9 @@
       if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
       /** @type {Record<string, number>} */
       const out = {};
+      let count = 0;
       for (const [key, value] of Object.entries(raw)) {
+        if (count >= MAX_MANUAL_RATES) break;
         if (FORBIDDEN_KEYS.has(key)) continue;
         const parts = key.split('->');
         if (parts.length !== 2) continue;
@@ -305,7 +333,9 @@
         const to = Currencies.normalizeCurrencyCode(parts[1]);
         if (!from || !to || from === to) continue;
         if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
-          out[`${from}->${to}`] = value;
+          const pair = `${from}->${to}`;
+          if (!Object.hasOwn(out, pair)) count += 1;
+          out[pair] = value;
         }
       }
       return out;
@@ -313,36 +343,60 @@
 
     /** @param {unknown} rawList */
     function normalizeDomainArray(rawList) {
-      return Array.isArray(rawList)
-        ? Array.from(
-            new Set(
-              rawList
-                .map((s) => normalizeDomain(s))
-                .filter(/** @returns {d is string} */ (d) => Boolean(d))
-            )
-          )
-        : [];
+      if (!Array.isArray(rawList)) return [];
+      /** @type {string[]} */
+      const out = [];
+      const seen = new Set();
+      for (const item of rawList) {
+        if (out.length >= MAX_SITES) break;
+        const domain = normalizeDomain(item);
+        if (!domain || seen.has(domain)) continue;
+        seen.add(domain);
+        out.push(domain);
+      }
+      return out;
+    }
+
+    /** @param {unknown} rawList */
+    function normalizeCustomCurrencies(rawList) {
+      if (!Array.isArray(rawList)) return [];
+      /** @type {CustomCurrency[]} */
+      const out = [];
+      const seenCodes = new Set();
+      for (const item of rawList) {
+        if (out.length >= MAX_CUSTOM_CURRENCIES) break;
+        const code = item && Currencies.normalizeCurrencyCode(item.code);
+        const symbol = item && typeof item.symbol === 'string' ? item.symbol.trim() : '';
+        if (
+          !code ||
+          !symbol ||
+          symbol.length > MAX_CUSTOM_SYMBOL_LEN ||
+          hasControlChars(symbol) ||
+          seenCodes.has(code)
+        ) {
+          continue;
+        }
+        seenCodes.add(code);
+        out.push({ code, symbol });
+      }
+      return out;
     }
 
     /** @param {Record<string, any>} raw */
     function normalizeSettingsCollections(raw) {
       const enabledCurrencies = Array.isArray(raw.enabledCurrencies)
-        ? raw.enabledCurrencies
-            .map((c) => Currencies.normalizeCurrencyCode(c))
-            .filter(/** @returns {c is string} */ (c) => Boolean(c))
+        ? Array.from(
+            new Set(
+              raw.enabledCurrencies
+                .map((c) => Currencies.normalizeCurrencyCode(c))
+                .filter(/** @returns {c is string} */ (c) => Boolean(c))
+            )
+          ).slice(0, MAX_ENABLED_CURRENCIES)
         : [...Currencies.DEFAULT_ENABLED_CURRENCIES];
       const ignoredSites = normalizeDomainArray(raw.ignoredSites);
       const allowedSites = normalizeDomainArray(raw.allowedSites);
       const manualRates = sanitizeManualRates(raw.manualRates);
-      const customCurrencies = Array.isArray(raw.customCurrencies)
-        ? raw.customCurrencies
-            .map((item) => {
-              const code = item && Currencies.normalizeCurrencyCode(item.code);
-              const symbol = item && typeof item.symbol === 'string' ? item.symbol.trim() : '';
-              return code && symbol ? { code, symbol } : null;
-            })
-            .filter(/** @returns {x is CustomCurrency} */ (x) => Boolean(x))
-        : [];
+      const customCurrencies = normalizeCustomCurrencies(raw.customCurrencies);
       return { enabledCurrencies, ignoredSites, allowedSites, manualRates, customCurrencies };
     }
 
@@ -504,11 +558,171 @@
     }
 
     /**
-     * Creates a deep storage service over an injected `StoragePort` (or `chrome.storage`).
-     * @param {StoragePort | null} [injectedPort]
+     * Returns true only inside extension-origin contexts (background, popup, options),
+     * excluding webpage content scripts.
+     * @returns {boolean}
      */
-    function createStorage(injectedPort) {
+    function isTrustedExtensionContext() {
+      const proto = /** @type {any} */ (globalThis).location?.protocol;
+      return typeof proto === 'string' && TRUSTED_EXTENSION_PROTOCOLS.has(proto);
+    }
+
+    /**
+     * Sanitizes a provider-secrets map while blocking prototype keys and control characters.
+     * @param {unknown} raw
+     * @returns {Record<string, string>}
+     */
+    function sanitizeSecretsMap(raw) {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+      /** @type {Record<string, string>} */
+      const clean = {};
+      for (const [k, v] of Object.entries(raw)) {
+        const id = k.trim();
+        if (!id || FORBIDDEN_KEYS.has(id) || SECRET_CONTROL_RE.test(id)) continue;
+        if (typeof v === 'string') {
+          const trimmed = v.trim();
+          if (trimmed && !SECRET_CONTROL_RE.test(trimmed)) clean[id] = trimmed;
+        }
+      }
+      return clean;
+    }
+
+    /**
+     * In-memory isolated secret vault for unit/UI tests without IndexedDB.
+     * @returns {SecretStorePort}
+     */
+    function createMemorySecretStore() {
+      /** @type {Record<string, string>} */
+      let data = {};
+      return {
+        async getAll() {
+          return { ...data };
+        },
+        async setAll(map) {
+          data = sanitizeSecretsMap(map);
+        }
+      };
+    }
+
+    /**
+     * Extension-origin IndexedDB secret store isolated from untrusted webpage content scripts.
+     * @param {IDBFactory} idb
+     * @returns {SecretStorePort}
+     */
+    function createIndexedDbSecretStore(idb) {
+      /** @returns {Promise<IDBDatabase>} */
+      function openDb() {
+        return new Promise((resolve, reject) => {
+          const req = idb.open(SECRET_DB_NAME, 1);
+          req.onupgradeneeded = () => {
+            const db = req.result;
+            if (!db.objectStoreNames.contains(SECRET_STORE_NAME)) {
+              db.createObjectStore(SECRET_STORE_NAME);
+            }
+          };
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error || new Error('IndexedDB open failed'));
+        });
+      }
+
+      return {
+        async getAll() {
+          const db = await openDb();
+          try {
+            return await new Promise((resolve, reject) => {
+              const tx = db.transaction(SECRET_STORE_NAME, 'readonly');
+              const req = tx.objectStore(SECRET_STORE_NAME).get(SECRET_RECORD_KEY);
+              req.onsuccess = () => resolve(sanitizeSecretsMap(req.result));
+              req.onerror = () => reject(req.error || new Error('IndexedDB read failed'));
+              tx.onabort = () => reject(tx.error || new Error('IndexedDB read aborted'));
+            });
+          } finally {
+            db.close();
+          }
+        },
+        async setAll(map) {
+          const clean = sanitizeSecretsMap(map);
+          const db = await openDb();
+          try {
+            await new Promise((resolve, reject) => {
+              const tx = db.transaction(SECRET_STORE_NAME, 'readwrite');
+              tx.objectStore(SECRET_STORE_NAME).put(clean, SECRET_RECORD_KEY);
+              tx.oncomplete = () => resolve(undefined);
+              tx.onerror = () => reject(tx.error || new Error('IndexedDB write failed'));
+              tx.onabort = () => reject(tx.error || new Error('IndexedDB write aborted'));
+            });
+          } finally {
+            db.close();
+          }
+        }
+      };
+    }
+
+    /** @type {SecretStorePort} */
+    const LOCKED_SECRET_STORE = Object.freeze({
+      async getAll() {
+        return {};
+      },
+      async setAll() {}
+    });
+
+    /**
+     * Creates a deep storage service over an injected `StoragePort` (or `chrome.storage`).
+     * API keys are kept strictly in an extension-origin secret vault rather than `storage.local`.
+     * @param {StoragePort | null} [injectedPort]
+     * @param {SecretStorePort | null} [injectedSecretStore]
+     */
+    function createStorage(injectedPort, injectedSecretStore) {
+      const hasInjected = Boolean(injectedPort || injectedSecretStore);
+      const fallbackMemoryVault = createMemorySecretStore();
       const resolvePort = () => injectedPort || getDefaultChromePort();
+      const canAccessSecrets = () => hasInjected || isTrustedExtensionContext();
+
+      /** @returns {SecretStorePort} */
+      function resolveSecretStore() {
+        if (injectedSecretStore) return injectedSecretStore;
+        if (injectedPort) return fallbackMemoryVault;
+        if (!isTrustedExtensionContext()) return LOCKED_SECRET_STORE;
+        const idb = /** @type {any} */ (globalThis).indexedDB;
+        return idb && typeof idb.open === 'function'
+          ? createIndexedDbSecretStore(idb)
+          : fallbackMemoryVault;
+      }
+
+      /**
+       * Migrates any legacy `providerSecrets` / `appId` out of `storage.local` into the
+       * isolated secret vault and removes the legacy keys from `storage.local`.
+       * @param {StoragePort} port
+       * @param {SecretStorePort} vault
+       * @returns {Promise<Record<string, string>>}
+       */
+      async function readAndMigrateLocalSecrets(port, vault) {
+        const [vaultRaw, localData] = await Promise.all([
+          vault.getAll(),
+          port.local.get([PROVIDER_SECRETS_KEY, APP_ID_LOCAL_KEY])
+        ]);
+        const vaultMap = sanitizeSecretsMap(vaultRaw);
+        const legacyMap = sanitizeSecretsMap(localData[PROVIDER_SECRETS_KEY]);
+        if (!legacyMap.openexchangerates && typeof localData.appId === 'string') {
+          const trimmed = localData.appId.trim();
+          if (trimmed && !SECRET_CONTROL_RE.test(trimmed)) {
+            legacyMap.openexchangerates = trimmed;
+          }
+        }
+
+        const hasLegacyLocalKeys =
+          Object.hasOwn(localData, PROVIDER_SECRETS_KEY) ||
+          Object.hasOwn(localData, APP_ID_LOCAL_KEY);
+        const merged = { ...legacyMap, ...vaultMap };
+
+        if (hasLegacyLocalKeys) {
+          if (Object.keys(merged).length > 0) {
+            await vault.setAll(merged);
+          }
+          await port.local.remove([PROVIDER_SECRETS_KEY, APP_ID_LOCAL_KEY]);
+        }
+        return merged;
+      }
 
       async function getSettings() {
         const port = resolvePort();
@@ -546,34 +760,53 @@
       }
 
       /**
-       * Runs idempotent v2.4 -> v2.5 -> v3.0 (`schemaVersion: 3`) storage migration.
+       * Runs idempotent v2.4 -> v2.5 -> v3.0 (`schemaVersion: 3`) storage migration,
+       * moving all API keys into the isolated secret vault and purging them from sync/local storage.
        */
       async function runMigrations() {
         const port = resolvePort();
         if (!port) return;
 
-        const [syncRaw, localRaw] = await Promise.all([
+        const vault = resolveSecretStore();
+        const [syncRaw, localRaw, existingVaultRaw] = await Promise.all([
           port.sync.get(null),
-          port.local.get([APP_ID_LOCAL_KEY, PROVIDER_SECRETS_KEY])
+          port.local.get([APP_ID_LOCAL_KEY, PROVIDER_SECRETS_KEY]),
+          canAccessSecrets() ? vault.getAll().catch(() => ({})) : Promise.resolve({})
         ]);
 
         const prevVersion = Number(syncRaw.schemaVersion) || 1;
-        const legacySyncAppId = typeof syncRaw.appId === 'string' ? syncRaw.appId.trim() : '';
-        const existingLocalAppId = typeof localRaw.appId === 'string' ? localRaw.appId.trim() : '';
-        const existingSecrets = sanitizeSecretsMap(localRaw[PROVIDER_SECRETS_KEY]);
+        const legacySyncAppId =
+          typeof syncRaw.appId === 'string' && !SECRET_CONTROL_RE.test(syncRaw.appId)
+            ? syncRaw.appId.trim()
+            : '';
+        const existingLocalAppId =
+          typeof localRaw.appId === 'string' && !SECRET_CONTROL_RE.test(localRaw.appId)
+            ? localRaw.appId.trim()
+            : '';
+        const existingLocalSecrets = sanitizeSecretsMap(localRaw[PROVIDER_SECRETS_KEY]);
+        const existingVaultSecrets = sanitizeSecretsMap(existingVaultRaw);
 
         const oxrSecret =
-          existingSecrets.openexchangerates || existingLocalAppId || legacySyncAppId || '';
-        const nextSecrets = oxrSecret
-          ? { ...existingSecrets, openexchangerates: oxrSecret }
-          : { ...existingSecrets };
-
-        /** @type {Record<string, unknown>} */
-        const localPatch = { [PROVIDER_SECRETS_KEY]: nextSecrets };
-        if (oxrSecret && !existingLocalAppId) {
-          localPatch[APP_ID_LOCAL_KEY] = oxrSecret;
+          existingVaultSecrets.openexchangerates ||
+          existingLocalSecrets.openexchangerates ||
+          existingLocalAppId ||
+          legacySyncAppId ||
+          '';
+        const mergedSecrets = { ...existingLocalSecrets, ...existingVaultSecrets };
+        if (oxrSecret) {
+          mergedSecrets.openexchangerates = oxrSecret;
         }
-        await port.local.set(localPatch);
+
+        if (canAccessSecrets() && Object.keys(mergedSecrets).length > 0) {
+          await vault.setAll(mergedSecrets);
+        }
+
+        const obsoleteLocalKeys = [APP_ID_LOCAL_KEY, PROVIDER_SECRETS_KEY].filter((k) =>
+          Object.hasOwn(localRaw, k)
+        );
+        if (obsoleteLocalKeys.length > 0) {
+          await port.local.remove(obsoleteLocalKeys);
+        }
 
         const draft = { ...syncRaw };
         if (prevVersion < 2) {
@@ -597,34 +830,15 @@
         }
       }
 
-      /**
-       * @param {unknown} raw
-       * @returns {Record<string, string>}
-       */
-      function sanitizeSecretsMap(raw) {
-        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
-        /** @type {Record<string, string>} */
-        const clean = {};
-        for (const [k, v] of Object.entries(raw)) {
-          if (typeof v === 'string') {
-            const trimmed = v.trim();
-            if (trimmed) clean[k] = trimmed;
-          }
-        }
-        return clean;
-      }
-
       async function getProviderSecrets() {
+        if (!canAccessSecrets()) return {};
         const port = resolvePort();
-        if (!port) return {};
+        const vault = resolveSecretStore();
         try {
-          const localData = await port.local.get([PROVIDER_SECRETS_KEY, APP_ID_LOCAL_KEY]);
-          const map = sanitizeSecretsMap(localData[PROVIDER_SECRETS_KEY]);
-          if (!map.openexchangerates && typeof localData.appId === 'string') {
-            const trimmed = localData.appId.trim();
-            if (trimmed) map.openexchangerates = trimmed;
+          if (!port) {
+            return hasInjected ? sanitizeSecretsMap(await vault.getAll()) : {};
           }
-          return map;
+          return await readAndMigrateLocalSecrets(port, vault);
         } catch (err) {
           warnStorageError('getProviderSecrets', err);
           return {};
@@ -636,39 +850,38 @@
        * @param {string} rawSecret
        */
       async function saveProviderSecret(providerId, rawSecret) {
+        if (!canAccessSecrets()) return;
         const port = resolvePort();
-        if (!port || typeof providerId !== 'string' || !providerId.trim()) return;
+        if (!port && !injectedSecretStore) return;
+        if (typeof providerId !== 'string') return;
         const id = providerId.trim();
-        const clean = typeof rawSecret === 'string' ? rawSecret.trim() : '';
+        if (!id || FORBIDDEN_KEYS.has(id) || SECRET_CONTROL_RE.test(id)) return;
+        const clean =
+          typeof rawSecret === 'string' && !SECRET_CONTROL_RE.test(rawSecret)
+            ? rawSecret.trim()
+            : '';
         const current = await getProviderSecrets();
         /** @type {Record<string, string>} */
         const next = { ...current };
         if (clean) next[id] = clean;
         else delete next[id];
-        /** @type {Record<string, unknown>} */
-        const patch = { [PROVIDER_SECRETS_KEY]: next };
-        if (id === 'openexchangerates') {
-          patch[APP_ID_LOCAL_KEY] = clean;
-        }
-        await port.local.set(patch);
+        await resolveSecretStore().setAll(next);
       }
 
       /** @param {string} providerId */
       async function getProviderSecret(providerId) {
         const secrets = await getProviderSecrets();
-        return secrets[providerId] || '';
+        return Object.hasOwn(secrets, providerId) ? secrets[providerId] : '';
       }
 
       async function getAppId() {
+        if (!canAccessSecrets()) return '';
         const port = resolvePort();
-        if (!port) return '';
+        if (!port && !injectedSecretStore) return '';
         try {
-          const localData = await port.local.get([PROVIDER_SECRETS_KEY, APP_ID_LOCAL_KEY]);
-          const secrets = sanitizeSecretsMap(localData[PROVIDER_SECRETS_KEY]);
+          const secrets = await getProviderSecrets();
           if (secrets.openexchangerates) return secrets.openexchangerates;
-          if (typeof localData.appId === 'string') {
-            return localData.appId.trim();
-          }
+          if (!port) return '';
           const syncFallback = await port.sync.get(['appId']);
           return typeof syncFallback.appId === 'string' ? syncFallback.appId.trim() : '';
         } catch (err) {
@@ -849,6 +1062,7 @@
 
     return Object.freeze({
       createStorage,
+      createIndexedDbSecretStore,
       ...defaultInstance
     });
   }

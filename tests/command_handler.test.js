@@ -55,16 +55,22 @@ describe('CurrencyExt.commandHandler', () => {
     assert.deepEqual(denyFake.state.ignoredSites, ['ebay.com']);
 
     const allowFake = createFakeStorage({ siteListMode: 'allowlist', allowedSites: [] });
+    /** @type {any[]} */
+    const sentArgs = [];
     const allowHandler = CommandHandler.create({
       storage: allowFake.api,
       tabs: {
-        async sendMessage() {
+        async sendMessage(tabId, msg, options) {
+          sentArgs.push({ tabId, msg, options });
           return { domain: 'store.example.test' };
         }
       }
     });
     const allowed = await allowHandler.handleCommand('toggle-site', { id: 5 });
     assert.deepEqual(allowed, { handled: true, domain: 'store.example.test', isActive: true });
+    assert.deepEqual(sentArgs, [
+      { tabId: 5, msg: { action: 'getPageDomain' }, options: { frameId: 0 } }
+    ]);
     assert.deepEqual(allowFake.state.allowedSites, ['store.example.test']);
   });
 

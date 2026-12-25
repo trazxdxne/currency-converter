@@ -284,4 +284,126 @@ describe('CurrencyExt.providers - request builder, validation & chain', () => {
     assert.equal(customChain[1].id, 'fawazahmed0');
     assert.equal(Object.isFrozen(Providers), true);
   });
+
+  it('scopes builtin jsDelivr trust by path and blocks userinfo, key-in-authority, private hosts, and bad headers', () => {
+    assert.equal(
+      Providers.isBuiltinHost(
+        'https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json'
+      ),
+      true
+    );
+    assert.equal(
+      Providers.isBuiltinHost('https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/*'),
+      true
+    );
+    assert.equal(Providers.isBuiltinHost('https://cdn.jsdelivr.net/*'), false);
+    assert.equal(Providers.isBuiltinHost('https://cdn.jsdelivr.net/gh/attacker/rates.json'), false);
+    assert.equal(
+      Providers.isBuiltinHost(
+        'https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/../../gh/attacker/rates.json'
+      ),
+      false
+    );
+    assert.equal(Providers.isBuiltinHost('https://open.er-api.com:8443/v6/latest/USD'), false);
+
+    const customJsDelivr = Providers.buildRequest(
+      {
+        id: 'custom',
+        label: 'Attacker jsDelivr',
+        url: 'https://cdn.jsdelivr.net/gh/attacker/rates.json',
+        authMode: 'none',
+        extractor: { ratesPath: 'rates', format: 'map', baseCurrency: 'USD' }
+      },
+      ''
+    );
+    assert.equal(customJsDelivr.requiresOptionalPermission, true);
+    assert.equal(Object.getPrototypeOf(customJsDelivr.headers), null);
+
+    // Userinfo and {{API_KEY}} in authority must be rejected
+    assert.equal(Providers.toOriginPattern('https://user:pass@cdn.jsdelivr.net/foo'), null);
+    assert.equal(Providers.toOriginPattern('https://{{API_KEY}}@cdn.jsdelivr.net/foo'), null);
+    assert.equal(Providers.toOriginPattern('https://{{API_KEY}}.example.com/rates'), null);
+    assert.equal(
+      Providers.validateCustomConfig({ url: 'https://user:pass@api.example.com/rates' }).ok,
+      false
+    );
+
+    // Localhost, loopback, link-local, private RFC1918/ULA, and single-label hosts must be rejected
+    const blockedHosts = [
+      'https://127.0.0.1/rates',
+      'https://localhost/rates',
+      'https://api.localhost/rates',
+      'https://printer.local/rates',
+      'https://169.254.169.254/latest/meta-data',
+      'https://10.0.0.1/rates',
+      'https://172.16.0.1/rates',
+      'https://192.168.1.1/rates',
+      'https://100.64.0.1/rates',
+      'https://[::1]/rates',
+      'https://[::ffff:127.0.0.1]/rates',
+      'https://[fc00::1]/rates',
+      'https://[fe80::1]/rates',
+      'https://intranet/rates'
+    ];
+    for (const url of blockedHosts) {
+      const check = Providers.validateCustomConfig({ url });
+      assert.equal(check.ok, false, `Expected blocked host: ${url}`);
+      if (!check.ok) assert.equal(check.error, 'disallowed_host', url);
+    }
+
+    // Valid public IPv6 literal remains allowed
+    assert.equal(
+      Providers.validateCustomConfig({ url: 'https://[2606:4700:4700::1111]/rates' }).ok,
+      true
+    );
+
+    // Prototype keys, restricted headers, and invalid token chars must be rejected
+    for (const badHeader of [
+      '__proto__',
+      'constructor',
+      'prototype',
+      'Host',
+      'Cookie',
+      'Sec-Fetch-Site',
+      'Proxy-Authorization',
+      'X-Bad Header',
+      'X-Bad\r\nInject'
+    ]) {
+      assert.equal(Providers.isValidHeaderName(badHeader), false, badHeader);
+      const res = Providers.validateCustomConfig({
+        url: 'https://fx.example.org/latest',
+        authMode: 'header_custom',
+        authParamOrHeader: badHeader
+      });
+      assert.equal(res.ok, false, badHeader);
+      if (!res.ok) assert.equal(res.error, 'invalid_auth_header', badHeader);
+    }
+    assert.equal(Providers.isValidHeaderName('X-API-Key'), true);
+
+    assert.throws(() =>
+      Providers.buildRequest(
+        {
+          id: 'custom',
+          label: 'Bad Header',
+          url: 'https://fx.example.org/latest',
+          authMode: 'header_custom',
+          authParamOrHeader: '__proto__',
+          extractor: { ratesPath: 'rates', format: 'map', baseCurrency: 'USD' }
+        },
+        'secret'
+      )
+    );
+    assert.throws(() =>
+      Providers.buildRequest(
+        {
+          id: 'custom',
+          label: 'Bad Secret',
+          url: 'https://fx.example.org/latest',
+          authMode: 'header_bearer',
+          extractor: { ratesPath: 'rates', format: 'map', baseCurrency: 'USD' }
+        },
+        'bad\r\nsecret'
+      )
+    );
+  });
 });

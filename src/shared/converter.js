@@ -123,6 +123,16 @@
       /^[ \u00A0\u202F\t]*(?:%|(?:x|px|em|rem|gb|mb|tb|kb|kg|mg|g|cm|mm|km|m|days?|hours?|hrs?|mins?|months?|years?|seats?|users?|items?|pcs?)(?![a-zA-Z])|[-\u2013\u2014]\s*\d)/i;
     const RANGE_BARRIER_BEFORE_RE = /[\d-\u2013\u2014][ \u00A0\u202F\t]*$/;
     const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+    const MAX_CUSTOM_CURRENCIES = 100;
+    const MAX_CUSTOM_SYMBOL_LENGTH = 12;
+    /** @param {string} value */
+    function hasControlChars(value) {
+      for (let i = 0; i < value.length; i++) {
+        const c = value.charCodeAt(i);
+        if (c < 0x20 || c === 0x7f) return true;
+      }
+      return false;
+    }
 
     /** @type {Record<string, any>} */
     const DEFAULT_SETTINGS = Object.freeze({
@@ -442,11 +452,19 @@
         }
         if (allowed(String(code))) map.set(token.toLowerCase(), String(code));
       }
-      for (const item of settings.customCurrencies) {
+      for (const item of settings.customCurrencies.slice(0, MAX_CUSTOM_CURRENCIES)) {
         const code =
           item && typeof item.code === 'string' ? Currencies.normalizeCurrencyCode(item.code) : '';
         const symbol = item && typeof item.symbol === 'string' ? item.symbol.trim() : '';
-        if (!code || !symbol || !allowed(code)) continue;
+        if (
+          !code ||
+          !symbol ||
+          symbol.length > MAX_CUSTOM_SYMBOL_LENGTH ||
+          hasControlChars(symbol) ||
+          !allowed(code)
+        ) {
+          continue;
+        }
         map.set(symbol.toLowerCase(), code);
         map.set(code.toLowerCase(), code);
       }
@@ -489,7 +507,7 @@
       const token = tokens.length ? `(?:${tokens.map(tokenPattern).join('|')})` : '(?!)';
       const mult = `(${SP}*(?:${MULTIPLIER_PATTERN})(?!${LETTER}))?`;
       const source = `(${token}${SP}*)?(${NUMBER_PATTERN})${mult}(${SP}*${token})?`;
-      return { map, source };
+      return { map, source, regex: new RegExp(source, 'gi') };
     }
 
     /**
@@ -497,55 +515,60 @@
      *   token: string | null, hasPrefixToken: boolean, hasSuffixToken: boolean }} Candidate
      */
 
-    /** @param {string} text @param {{ source: string, map: Map<string, string> }} matcher @returns {Candidate[]} */
+    /** @param {string} text @param {{ source: string, regex: RegExp, map: Map<string, string> }} matcher @returns {Candidate[]} */
     function collectCandidates(text, matcher) {
-      const regex = new RegExp(matcher.source, 'gi');
+      const regex = matcher.regex;
+      regex.lastIndex = 0;
       /** @type {Candidate[]} */
       const out = [];
-      for (let m = regex.exec(text); m !== null; m = regex.exec(text)) {
-        if (m[0] === '') {
-          regex.lastIndex++;
-          continue;
-        }
-        let start = m.index;
-        let end = m.index + m[0].length;
-        let suffix = m[4] || '';
-        let token = (m[1] || suffix).trim() || null;
-        let hasPrefixToken = Boolean(m[1]);
-        let hasSuffixToken = Boolean(suffix);
-        if (m[1] && suffix) {
-          if (isCompatibleDualToken(m[1].trim(), suffix.trim(), matcher.map, text.slice(end))) {
-            token = suffix.trim();
-          } else {
-            // The trailing token belongs to the next number, not to this one.
-            end -= suffix.length;
-            regex.lastIndex = end;
-            suffix = '';
-            hasSuffixToken = false;
-            token = m[1].trim();
+      try {
+        for (let m = regex.exec(text); m !== null; m = regex.exec(text)) {
+          if (m[0] === '') {
+            regex.lastIndex++;
+            continue;
           }
-        } else if (!m[1] && suffix) {
-          const suffixCode = matcher.map.get(suffix.trim().toLowerCase()) || '';
-          const leading =
-            ISO_CODE_RE.test(suffix.trim()) && DOLLAR_CODE_SET.has(suffixCode)
-              ? LEADING_DOLLAR_RE.exec(text.slice(0, start))
-              : null;
-          if (leading) {
-            start -= leading[1].length;
-            hasPrefixToken = true;
+          let start = m.index;
+          let end = m.index + m[0].length;
+          let suffix = m[4] || '';
+          let token = (m[1] || suffix).trim() || null;
+          let hasPrefixToken = Boolean(m[1]);
+          let hasSuffixToken = Boolean(suffix);
+          if (m[1] && suffix) {
+            if (isCompatibleDualToken(m[1].trim(), suffix.trim(), matcher.map, text.slice(end))) {
+              token = suffix.trim();
+            } else {
+              // The trailing token belongs to the next number, not to this one.
+              end -= suffix.length;
+              regex.lastIndex = end;
+              suffix = '';
+              hasSuffixToken = false;
+              token = m[1].trim();
+            }
+          } else if (!m[1] && suffix) {
+            const suffixCode = matcher.map.get(suffix.trim().toLowerCase()) || '';
+            const leading =
+              ISO_CODE_RE.test(suffix.trim()) && DOLLAR_CODE_SET.has(suffixCode)
+                ? LEADING_DOLLAR_RE.exec(text.slice(0, start))
+                : null;
+            if (leading) {
+              start -= leading[1].length;
+              hasPrefixToken = true;
+            }
           }
+          out.push({
+            start,
+            end,
+            numberText: m[2],
+            multiplier: (m[3] || '').trim(),
+            token,
+            hasPrefixToken,
+            hasSuffixToken
+          });
         }
-        out.push({
-          start,
-          end,
-          numberText: m[2],
-          multiplier: (m[3] || '').trim(),
-          token,
-          hasPrefixToken,
-          hasSuffixToken
-        });
+        return out;
+      } finally {
+        regex.lastIndex = 0;
       }
-      return out;
     }
 
     /** @param {string} text @param {Candidate} cand @param {number} amount */
@@ -721,6 +744,21 @@
         if (!fullMatcher) fullMatcher = buildMatcher(buildTokenMap(settings, true));
         return fullMatcher;
       };
+      /** @type {{ map: Map<string, string>, trailingRe: RegExp | null, leadingRe: RegExp | null } | null} */
+      let conflictMatcher = null;
+      const getConflictMatcher = () => {
+        if (!conflictMatcher) {
+          const map = getFullMatcher().map;
+          const tokens = [...map.keys()].sort((a, b) => b.length - a.length);
+          const tokRe = tokens.length ? tokens.map(tokenPattern).join('|') : '';
+          conflictMatcher = {
+            map,
+            trailingRe: tokRe ? new RegExp(`^${SP}*(${tokRe})`, 'i') : null,
+            leadingRe: tokRe ? new RegExp(`(${tokRe})${SP}*$`, 'i') : null
+          };
+        }
+        return conflictMatcher;
+      };
       const headerMatchers = buildHeaderMatchers(isEnabled, String(settings.dollarCurrency));
 
       /** @param {string} raw @param {Map<string, string>} map */
@@ -769,10 +807,8 @@
        * @returns {boolean}
        */
       function hasConflictingToken(list, idx, expectedCode, text, textAfterNode) {
-        const fullMap = getFullMatcher().map;
-        const tokens = [...fullMap.keys()].sort((a, b) => b.length - a.length);
-        if (!tokens.length) return false;
-        const tokRe = tokens.map(tokenPattern).join('|');
+        const { map: fullMap, trailingRe, leadingRe } = getConflictMatcher();
+        if (!trailingRe || !leadingRe) return false;
         const cand = list[idx];
         const beforeStart = idx > 0 ? list[idx - 1].end : 0;
         const before = text.slice(beforeStart, cand.start);
@@ -780,10 +816,10 @@
           idx + 1 < list.length
             ? text.slice(cand.end, list[idx + 1].start)
             : text.slice(cand.end) + textAfterNode;
-        const trailingMatch = new RegExp(`^${SP}*(${tokRe})`, 'i').exec(after);
+        const trailingMatch = after.trim() ? trailingRe.exec(after) : null;
         const trailingFound = trailingMatch ? lookup(trailingMatch[1], fullMap) : null;
         if (trailingFound && trailingFound.code !== expectedCode) return true;
-        const leadingMatch = new RegExp(`(${tokRe})${SP}*$`, 'i').exec(before);
+        const leadingMatch = before.trim() ? leadingRe.exec(before) : null;
         const leadingFound = leadingMatch ? lookup(leadingMatch[1], fullMap) : null;
         return Boolean(leadingFound && leadingFound.code !== expectedCode);
       }
@@ -804,9 +840,13 @@
           if (!RANGE_SEP_RE.test(text.slice(prev.end, curr.start))) continue;
 
           if (prev.token && prev.hasPrefixToken && !curr.token) {
-            if (RANGE_BARRIER_AFTER_RE.test(text.slice(curr.end) + textAfterNode)) continue;
+            const afterCurr =
+              curr.end + 64 < text.length
+                ? text.slice(curr.end, curr.end + 64)
+                : text.slice(curr.end) + textAfterNode.slice(0, 64);
+            if (RANGE_BARRIER_AFTER_RE.test(afterCurr)) continue;
             const found = lookup(prev.token, scanMap);
-            if (!found || hardwareBlocks(found.code, text.slice(prev.end))) continue;
+            if (!found || hardwareBlocks(found.code, text.slice(prev.end, prev.end + 64))) continue;
             if (hasConflictingToken(out, i, found.code, text, textAfterNode)) continue;
             const prevAmt =
               parseNumber(prev.numberText, found.code) * parseMultiplier(prev.multiplier);
@@ -822,11 +862,14 @@
               out[i] = { ...curr, token: prev.token };
             }
           } else if (!prev.token && curr.token && curr.hasSuffixToken) {
-            const beforePrev = text.slice(0, prev.start);
+            const beforePrev = text.slice(Math.max(0, prev.start - 64), prev.start);
             if (STOP_WORDS.test(beforePrev) || RANGE_BARRIER_BEFORE_RE.test(beforePrev)) continue;
             const found = lookup(curr.token, scanMap);
-            if (!found || hardwareBlocks(found.code, text.slice(curr.end) + textAfterNode))
-              continue;
+            const afterCurr =
+              curr.end + 64 < text.length
+                ? text.slice(curr.end, curr.end + 64)
+                : text.slice(curr.end) + textAfterNode.slice(0, 64);
+            if (!found || hardwareBlocks(found.code, afterCurr)) continue;
             if (hasConflictingToken(out, i - 1, found.code, text, textAfterNode)) continue;
             const prevAmt =
               parseNumber(prev.numberText, found.code) * parseMultiplier(prev.multiplier);

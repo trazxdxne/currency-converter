@@ -112,9 +112,11 @@
   extApi?.runtime?.onMessage?.addListener(
     (
       /** @type {any} */ request,
-      /** @type {any} */ _sender,
+      /** @type {any} */ sender,
       /** @type {(response: any) => void} */ sendResponse
     ) => {
+      if (window !== window.top) return false;
+      if (extApi.runtime?.id && sender?.id && sender.id !== extApi.runtime.id) return false;
       if (request && request.action === 'getPageDomain') {
         sendResponse({ domain: storage.normalizeDomain(window.location.hostname) || '' });
       }

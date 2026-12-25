@@ -284,15 +284,25 @@ test.describe('Unpacked MV3 Extension E2E', () => {
     const storageSnapshot = await optionsPage.evaluate(async () => {
       const syncRaw = await chrome.storage.sync.get(null);
       const localRaw = await chrome.storage.local.get(['appId', 'providerSecrets']);
+      const ext = /** @type {any} */ (globalThis).CurrencyExt;
       return {
         syncHasAppId: Object.hasOwn(syncRaw, 'appId'),
-        localAppId: localRaw.appId,
-        secretOxr: localRaw.providerSecrets?.openexchangerates
+        localHasAppId: Object.hasOwn(localRaw, 'appId'),
+        localHasSecrets: Object.hasOwn(localRaw, 'providerSecrets'),
+        vaultOxr: await ext.storage.getProviderSecret('openexchangerates')
       };
     });
     expect(storageSnapshot.syncHasAppId).toBe(false);
-    expect(storageSnapshot.localAppId).toBe('e2e-local-app-id');
-    expect(storageSnapshot.secretOxr).toBe('e2e-local-app-id');
+    expect(storageSnapshot.localHasAppId).toBe(false);
+    expect(storageSnapshot.localHasSecrets).toBe(false);
+    expect(storageSnapshot.vaultOxr).toBe('e2e-local-app-id');
+
+    const [activeSw] = context.serviceWorkers();
+    const swVaultOxr = await activeSw.evaluate(async () => {
+      const ext = /** @type {any} */ (globalThis).CurrencyExt;
+      return ext.storage.getProviderSecret('openexchangerates');
+    });
+    expect(swVaultOxr).toBe('e2e-local-app-id');
 
     // Custom API builder toggles cleanly with single Test action
     await optionsPage.locator('#rateProvider').click();

@@ -151,12 +151,9 @@ export function RatesTab({
 
   const requiresKey = isCustom ? customCfg.authMode !== 'none' : Boolean(providerMeta?.requiresKey);
 
-  const targetOrigin = isCustom
-    ? providers.toOriginPattern(customCfg.url || '')
-    : providerMeta
-      ? providers.toOriginPattern(providerMeta.url)
-      : null;
-  const needsPermission = Boolean(targetOrigin && !providers.isBuiltinHost(targetOrigin));
+  const targetUrl = isCustom ? customCfg.url || '' : providerMeta?.url || '';
+  const targetOrigin = targetUrl ? providers.toOriginPattern(targetUrl) : null;
+  const needsPermission = Boolean(targetOrigin && !providers.isBuiltinHost(targetUrl));
 
   const docsUrl =
     providerId === 'auto'

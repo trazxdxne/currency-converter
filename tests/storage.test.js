@@ -142,11 +142,12 @@ describe('CurrencyExt.storage - Defaults & Schema v2 Migration', () => {
     assert.equal(state.sync.minimumAmount, 0);
     assert.equal(state.sync.throttleMs, 150);
     assert.equal(state.sync.rateProvider, 'openexchangerates');
-    assert.equal(state.local.appId, 'secret-oxr-key-123');
-    assert.equal(state.local.providerSecrets.openexchangerates, 'secret-oxr-key-123');
+    assert.equal(state.local.appId, undefined);
+    assert.equal(state.local.providerSecrets, undefined);
 
     const appId = await store.getAppId();
     assert.equal(appId, 'secret-oxr-key-123');
+    assert.equal(await store.getProviderSecret('openexchangerates'), 'secret-oxr-key-123');
   });
 
   it('does not overwrite existing local.appId or user-customized v3 settings on repeat runMigrations()', async () => {
@@ -168,11 +169,14 @@ describe('CurrencyExt.storage - Defaults & Schema v2 Migration', () => {
     assert.equal(state.sync.minimumAmount, 1);
     assert.equal(state.sync.throttleMs, 500);
     assert.equal(state.sync.rateProvider, 'auto');
-    assert.equal(state.local.appId, 'already-local-key');
-    assert.equal(state.local.providerSecrets.openexchangerates, 'already-local-key');
+    assert.equal(state.local.appId, undefined);
+    assert.equal(state.local.providerSecrets, undefined);
+    assert.equal(await store.getAppId(), 'already-local-key');
 
     await store.saveProviderSecret('currencyapi', 'ck-999');
     assert.equal(await store.getProviderSecret('currencyapi'), 'ck-999');
+    assert.equal(state.local.providerSecrets, undefined);
+    assert.equal(state.local.appId, undefined);
     await store.saveRateError({ code: 'http_429', provider: 'currencyapi' });
     const ratesWithErr = await store.getRates();
     assert.equal(ratesWithErr.lastError.code, 'http_429');
@@ -521,5 +525,103 @@ describe('CurrencyExt.storage - Filtered Change Watcher & Transient Tab Key', ()
       StorageModule.normalizeDomain('moz-extension://1234/src/options/options.html'),
       null
     );
+    assert.equal(StorageModule.normalizeDomain(`${'a'.repeat(260)}.example.com`), null);
+  });
+
+  it('stores secrets in IndexedDB vault, migrates legacy local keys out of storage.local, and caps collections', async () => {
+    /** @type {Map<string, any>} */
+    const idbRecords = new Map();
+    let closedCount = 0;
+    const fakeIdb = /** @type {any} */ ({
+      open() {
+        /** @type {any} */
+        const req = { result: null, onupgradeneeded: null, onsuccess: null, onerror: null };
+        const storeNames = new Set();
+        const db = {
+          objectStoreNames: { contains: (/** @type {string} */ n) => storeNames.has(n) },
+          createObjectStore: (/** @type {string} */ n) => storeNames.add(n),
+          close: () => {
+            closedCount += 1;
+          },
+          transaction() {
+            /** @type {any} */
+            const tx = { oncomplete: null, onerror: null, onabort: null };
+            tx.objectStore = () => ({
+              get(/** @type {string} */ key) {
+                /** @type {any} */
+                const getReq = { result: undefined, onsuccess: null, onerror: null };
+                queueMicrotask(() => {
+                  getReq.result = idbRecords.get(key);
+                  getReq.onsuccess?.();
+                });
+                return getReq;
+              },
+              put(/** @type {any} */ val, /** @type {string} */ key) {
+                idbRecords.set(key, structuredClone(val));
+                queueMicrotask(() => tx.oncomplete?.());
+              }
+            });
+            return tx;
+          }
+        };
+        queueMicrotask(() => {
+          req.result = db;
+          req.onupgradeneeded?.();
+          req.onsuccess?.();
+        });
+        return req;
+      }
+    });
+
+    const vault = StorageModule.createIndexedDbSecretStore(fakeIdb);
+    const { port, state } = createFakeStoragePort({}, { appId: 'legacy-local-key' });
+    const store = StorageModule.createStorage(port, vault);
+
+    // First read migrates legacy storage.local appId into IndexedDB and purges storage.local
+    assert.equal(await store.getProviderSecret('openexchangerates'), 'legacy-local-key');
+    assert.equal(state.local.appId, undefined);
+    assert.equal(state.local.providerSecrets, undefined);
+
+    await store.saveProviderSecret('custom', 'custom-key-42');
+    await store.saveProviderSecret('__proto__', 'blocked');
+    assert.deepEqual(await store.getProviderSecrets(), {
+      openexchangerates: 'legacy-local-key',
+      custom: 'custom-key-42'
+    });
+    assert.equal(closedCount >= 3, true);
+
+    // Collection caps prevent unbounded storage/regex payloads
+    const hugeSites = Array.from({ length: 600 }, (_, i) => `s${i}.example.com`);
+    const hugeManual = Object.fromEntries(
+      Array.from({ length: 260 }, (_, i) => {
+        const a = String.fromCharCode(65 + (Math.floor(i / 26) % 26));
+        const b = String.fromCharCode(65 + (i % 26));
+        return [`${a}${b}X->USD`, 1.5];
+      })
+    );
+    const hugeCustom = Array.from({ length: 120 }, (_, i) => {
+      const a = String.fromCharCode(65 + (Math.floor(i / 26) % 26));
+      const b = String.fromCharCode(65 + (i % 26));
+      return {
+        code: `${a}${b}Z`,
+        symbol: i === 0 ? 'too-long-symbol-12345' : i === 1 ? 'a\nb' : `$${i}`
+      };
+    });
+    const bounded = StorageModule.normalizeSettingsRecord({
+      ignoredSites: hugeSites,
+      allowedSites: hugeSites,
+      manualRates: hugeManual,
+      customCurrencies: hugeCustom,
+      enabledCurrencies: ['USD', 'USD', 'EUR']
+    });
+    assert.equal(bounded.ignoredSites.length, 500);
+    assert.equal(bounded.allowedSites.length, 500);
+    assert.equal(Object.keys(bounded.manualRates).length, 200);
+    assert.equal(bounded.customCurrencies.length, 100);
+    assert.equal(
+      bounded.customCurrencies.some((c) => c.symbol.length > 12 || c.symbol.includes('\n')),
+      false
+    );
+    assert.deepEqual(bounded.enabledCurrencies, ['USD', 'EUR']);
   });
 });

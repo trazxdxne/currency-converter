@@ -21,7 +21,7 @@
    *   },
    *   tabs?: {
    *     query?: (info: { active: boolean, currentWindow: boolean }) => Promise<Array<{ id?: number, url?: string }>>,
-   *     sendMessage?: (tabId: number, msg: Record<string, any>) => Promise<{ domain?: string } | undefined>
+   *     sendMessage?: (tabId: number, msg: Record<string, any>, options?: { frameId?: number }) => Promise<{ domain?: string } | undefined>
    *   } | null,
    *   logger?: { warn?: (...args: any[]) => void }
    * }} deps
@@ -61,7 +61,7 @@
       }
       if (typeof tab?.id === 'number' && tabs?.sendMessage) {
         try {
-          const reply = await tabs.sendMessage(tab.id, { action: 'getPageDomain' });
+          const reply = await tabs.sendMessage(tab.id, { action: 'getPageDomain' }, { frameId: 0 });
           return reply?.domain ? storage.normalizeDomain(reply.domain) : null;
         } catch {
           return null;

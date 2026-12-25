@@ -30,6 +30,7 @@ import { RatesTab } from './tabs/RatesTab';
 import { SitesTab } from './tabs/SitesTab';
 
 const TAB_IDS = ['general', 'currencies', 'format', 'sites', 'rates'] as const;
+const MAX_IMPORT_BYTES = 128 * 1024;
 type TabId = (typeof TAB_IDS)[number];
 type SaveState = 'saved' | 'saving' | 'error';
 
@@ -96,15 +97,26 @@ export function OptionsApp({
   const secretsRef = useRef<Record<string, string>>(secrets);
   const lastSavedRef = useRef<{
     provider: string;
-    customOrigin: string | null;
+    activeOptionalOrigin: string | null;
     secret: string;
     interval: number;
   }>({
     provider: 'auto',
-    customOrigin: null,
+    activeOptionalOrigin: null,
     secret: '',
     interval: 60
   });
+  const sessionGrantedOriginsRef = useRef<Set<string>>(new Set());
+
+  const resolveOptionalOrigin = useCallback(
+    (providerId: string, customUrl?: string): string | null => {
+      const rawUrl =
+        providerId === 'custom' ? customUrl || '' : providers.getProvider(providerId)?.url || '';
+      if (!rawUrl || providers.isBuiltinHost(rawUrl)) return null;
+      return providers.toOriginPattern(rawUrl);
+    },
+    [providers]
+  );
 
   settingsRef.current = settings;
   secretsRef.current = secrets;
@@ -133,7 +145,10 @@ export function OptionsApp({
         secretsRef.current = secretMap;
         lastSavedRef.current = {
           provider: loadedSettings.rateProvider || 'auto',
-          customOrigin: providers.toOriginPattern(loadedSettings.customApiConfig?.url || ''),
+          activeOptionalOrigin: resolveOptionalOrigin(
+            loadedSettings.rateProvider || 'auto',
+            loadedSettings.customApiConfig?.url
+          ),
           secret: secretMap[loadedSettings.rateProvider || 'auto'] || '',
           interval: Number(loadedSettings.refreshInterval) || 60
         };
@@ -161,7 +176,7 @@ export function OptionsApp({
       window.removeEventListener('hashchange', onHashChange);
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     };
-  }, [i18n, providers, storage]);
+  }, [i18n, resolveOptionalOrigin, storage]);
 
   useEffect(() => {
     let active = true;
@@ -238,12 +253,23 @@ export function OptionsApp({
 
   const cleanupUnusedOrigin = useCallback(
     async (oldOrigin: string | null, newOrigin: string | null) => {
-      if (!permissions || !oldOrigin || oldOrigin === newOrigin) return;
-      if (providers.isBuiltinHost(oldOrigin)) return;
-      try {
-        await permissions.remove({ origins: [oldOrigin] });
-      } catch {
-        // Ignore if already revoked
+      if (!permissions) return;
+      const toRevoke = new Set<string>();
+      if (oldOrigin && oldOrigin !== newOrigin && !providers.isBuiltinHost(oldOrigin)) {
+        toRevoke.add(oldOrigin);
+      }
+      for (const granted of sessionGrantedOriginsRef.current) {
+        if (granted !== newOrigin && !providers.isBuiltinHost(granted)) {
+          toRevoke.add(granted);
+        }
+      }
+      for (const origin of toRevoke) {
+        try {
+          await permissions.remove({ origins: [origin] });
+        } catch {
+          // Ignore if already revoked
+        }
+        sessionGrantedOriginsRef.current.delete(origin);
       }
     },
     [permissions, providers]
@@ -264,7 +290,7 @@ export function OptionsApp({
         const secretChanged =
           (nextProvider === 'custom' || Boolean(meta?.requiresKey)) && nextSecret !== prev.secret;
         const intervalChanged = draft.refreshInterval !== prev.interval;
-        const nextCustomOrigin = providers.toOriginPattern(draft.customApiConfig?.url || '');
+        const nextOptionalOrigin = resolveOptionalOrigin(nextProvider, draft.customApiConfig?.url);
 
         await storage.saveSettings(draft);
 
@@ -272,13 +298,11 @@ export function OptionsApp({
           await persistSecret(nextProvider, nextSecret);
         }
 
-        if (providerChanged && prev.provider === 'custom' && nextProvider !== 'custom') {
-          await cleanupUnusedOrigin(prev.customOrigin, null);
-        }
+        await cleanupUnusedOrigin(prev.activeOptionalOrigin, nextOptionalOrigin);
 
         lastSavedRef.current = {
           provider: nextProvider,
-          customOrigin: nextProvider === 'custom' ? nextCustomOrigin : prev.customOrigin,
+          activeOptionalOrigin: nextOptionalOrigin,
           secret: secretChanged ? nextSecret : secretsRef.current[nextProvider] || '',
           interval: draft.refreshInterval
         };
@@ -297,7 +321,15 @@ export function OptionsApp({
         setSaveState('error');
       }
     }, saveDebounceMs);
-  }, [cleanupUnusedOrigin, persistSecret, providers, runtime, saveDebounceMs, storage]);
+  }, [
+    cleanupUnusedOrigin,
+    persistSecret,
+    providers,
+    resolveOptionalOrigin,
+    runtime,
+    saveDebounceMs,
+    storage
+  ]);
 
   const handlePatch = useCallback(
     (patch: Partial<ExtensionSettings>, options?: { immediateTheme?: boolean }) => {
@@ -351,6 +383,7 @@ export function OptionsApp({
     const customCfg = isCustom ? draft.customApiConfig : null;
 
     let targetOrigin: string | null = null;
+    let targetUrl = '';
     if (isCustom) {
       const validated = providers.validateCustomConfig(customCfg);
       if (!validated.ok) {
@@ -360,6 +393,7 @@ export function OptionsApp({
         });
         return;
       }
+      targetUrl = validated.config.url;
       targetOrigin = validated.origin;
     } else if (meta) {
       if (meta.requiresKey && !secret) {
@@ -369,10 +403,11 @@ export function OptionsApp({
         });
         return;
       }
+      targetUrl = meta.url;
       targetOrigin = providers.toOriginPattern(meta.url);
     }
 
-    if (targetOrigin && !providers.isBuiltinHost(targetOrigin) && permissions) {
+    if (targetOrigin && !providers.isBuiltinHost(targetUrl) && permissions) {
       let granted = false;
       try {
         granted = await permissions.request({ origins: [targetOrigin] });
@@ -386,6 +421,7 @@ export function OptionsApp({
         });
         return;
       }
+      sessionGrantedOriginsRef.current.add(targetOrigin);
     }
 
     setTestStatus({ state: 'testing', text: i18n.t(currentLang, 'testingConnection') });
@@ -424,12 +460,11 @@ export function OptionsApp({
       if (secret || isCustom || meta?.requiresKey) {
         await persistSecret(providerId, secret);
       }
-      if (isCustom && targetOrigin) {
-        await cleanupUnusedOrigin(lastSavedRef.current.customOrigin, targetOrigin);
-      }
+      const nextOptionalOrigin = resolveOptionalOrigin(providerId, customCfg?.url);
+      await cleanupUnusedOrigin(lastSavedRef.current.activeOptionalOrigin, nextOptionalOrigin);
       lastSavedRef.current = {
         provider: providerId,
-        customOrigin: isCustom ? targetOrigin : lastSavedRef.current.customOrigin,
+        activeOptionalOrigin: nextOptionalOrigin,
         secret,
         interval: draft.refreshInterval
       };
@@ -443,7 +478,16 @@ export function OptionsApp({
         text: `${i18n.t(currentLang, 'testFailedPrefix')}${i18n.formatSyncError('network', currentLang)}`
       });
     }
-  }, [cleanupUnusedOrigin, i18n, permissions, persistSecret, providers, runtime, storage]);
+  }, [
+    cleanupUnusedOrigin,
+    i18n,
+    permissions,
+    persistSecret,
+    providers,
+    resolveOptionalOrigin,
+    runtime,
+    storage
+  ]);
 
   const handleExportSettings = useCallback(() => {
     const draft = settingsRef.current;
@@ -471,13 +515,16 @@ export function OptionsApp({
         saveTimerRef.current = null;
       }
       const prev = lastSavedRef.current;
-      const providerChanged = next.rateProvider !== prev.provider;
+      const nextProvider = next.rateProvider || 'auto';
+      const nextOptionalOrigin = resolveOptionalOrigin(nextProvider, next.customApiConfig?.url);
+      const providerChanged = nextProvider !== prev.provider;
       const intervalChanged = next.refreshInterval !== prev.interval;
       await storage.saveSettings(next);
+      await cleanupUnusedOrigin(prev.activeOptionalOrigin, nextOptionalOrigin);
       lastSavedRef.current = {
-        provider: next.rateProvider || 'auto',
-        customOrigin: providers.toOriginPattern(next.customApiConfig?.url || ''),
-        secret: secretsRef.current[next.rateProvider || 'auto'] || '',
+        provider: nextProvider,
+        activeOptionalOrigin: nextOptionalOrigin,
+        secret: secretsRef.current[nextProvider] || '',
         interval: next.refreshInterval
       };
       if (intervalChanged) {
@@ -490,14 +537,20 @@ export function OptionsApp({
         await sendRuntimePromise(runtime, { action: 'refreshRates' });
       }
     },
-    [providers, runtime, storage]
+    [cleanupUnusedOrigin, resolveOptionalOrigin, runtime, storage]
   );
 
   const handleImportSettings = useCallback(
     async (file: File) => {
       const currentLang = settingsRef.current.language || 'ru';
       try {
+        if (typeof file.size === 'number' && file.size > MAX_IMPORT_BYTES) {
+          throw new Error('Settings file exceeds size limit');
+        }
         const text = await file.text();
+        if (text.length > MAX_IMPORT_BYTES) {
+          throw new Error('Settings file exceeds size limit');
+        }
         const parsed: unknown = JSON.parse(text);
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
           throw new Error('Invalid JSON');

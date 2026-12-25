@@ -101,6 +101,9 @@ describe('CurrencyExt.rateService - v3 multi-provider chain', () => {
     assert.equal(result.source, 'fawazahmed0');
     assert.match(env.calls[0].url, /cdn\.jsdelivr\.net/);
     assert.ok(env.calls[0].init.signal, 'fetch must carry a timeout signal');
+    assert.equal(env.calls[0].init.credentials, 'omit');
+    assert.equal(env.calls[0].init.referrerPolicy, 'no-referrer');
+    assert.equal(env.calls[0].init.redirect, 'error');
     assert.deepEqual(env.saved, [{ rates: { USD: 1, EUR: 0.92, RUB: 90 }, source: 'fawazahmed0' }]);
   });
 
@@ -304,5 +307,96 @@ describe('CurrencyExt.rateService - testProvider, alarms and messages', () => {
     });
     const permRes = await throwingPermEnv.service.refresh();
     assert.equal(permRes.warning.code, 'permission_required');
+  });
+
+  it('blocks redirected responses and rejects untrusted runtime message senders', async () => {
+    const redirectedEnv = makeEnv({
+      responses: [
+        { ok: true, status: 200, redirected: true, json: async () => FAWAZ_GOOD },
+        { ok: false, status: 0, type: 'opaqueredirect', json: async () => FAWAZ_GOOD },
+        jsonResponse({ base_code: 'USD', rates: { EUR: 0.92, RUB: 90 } })
+      ]
+    });
+    const res = await redirectedEnv.service.refresh();
+    assert.equal(res.success, true);
+    assert.equal(res.source, 'open_er_api');
+    assert.equal(res.warning.code, 'network');
+
+    const runtime = {
+      id: 'ext-abc',
+      getURL: (/** @type {string} */ p) => `chrome-extension://ext-abc/${p}`
+    };
+    assert.equal(
+      RateService.isTrustedSender(
+        { id: 'ext-abc', url: 'chrome-extension://ext-abc/src/popup/popup.html' },
+        runtime
+      ),
+      true
+    );
+    assert.equal(
+      RateService.isTrustedSender(
+        {
+          id: 'ext-abc',
+          url: 'chrome-extension://ext-abc/src/options/options.html#rates',
+          frameId: 0,
+          tab: { id: 9, url: 'chrome-extension://ext-abc/src/options/options.html#rates' }
+        },
+        runtime
+      ),
+      true
+    );
+    assert.equal(
+      RateService.isTrustedSender(
+        {
+          id: 'ext-abc',
+          url: 'https://evil.example/page',
+          frameId: 0,
+          tab: { id: 2, url: 'https://evil.example/page' }
+        },
+        runtime
+      ),
+      false
+    );
+    assert.equal(
+      RateService.isTrustedSender(
+        {
+          id: 'ext-abc',
+          url: 'chrome-extension://ext-abc/src/options/options.html',
+          frameId: 2
+        },
+        runtime
+      ),
+      false
+    );
+    assert.equal(
+      RateService.isTrustedSender(
+        { id: 'other-ext', url: 'chrome-extension://ext-abc/src/popup/popup.html' },
+        runtime
+      ),
+      false
+    );
+    assert.equal(RateService.isTrustedSender(null, runtime), false);
+    assert.equal(RateService.isTrustedSender({}, null), false);
+
+    const guardedEnv = makeEnv({ responses: [jsonResponse(FAWAZ_GOOD)] });
+    guardedEnv.service = RateService.create({
+      fetch: guardedEnv.fetch,
+      storage: guardedEnv.storage,
+      alarms: guardedEnv.alarmsApi,
+      runtime,
+      logger: guardedEnv.logger
+    });
+    assert.equal(
+      guardedEnv.service.handleMessage(
+        { action: 'refreshRates' },
+        { id: 'ext-abc', url: 'https://evil.example/' }
+      ),
+      undefined
+    );
+    const trustedReply = await guardedEnv.service.handleMessage(
+      { action: 'refreshRates' },
+      { id: 'ext-abc', url: 'chrome-extension://ext-abc/src/popup/popup.html', frameId: 0 }
+    );
+    assert.equal(trustedReply.success, true);
   });
 });

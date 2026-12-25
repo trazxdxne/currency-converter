@@ -24,3 +24,7 @@ npm-debug.log*
 .idea/
 *.swp
 *.swo
+
+# Environment files
+.env
+.env.*

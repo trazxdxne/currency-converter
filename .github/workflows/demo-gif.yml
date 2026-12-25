@@ -19,8 +19,7 @@ on:
       - 'vite.config.mts'
   workflow_dispatch:
 
-permissions:
-  contents: write
+permissions: {}
 
 concurrency:
   group: demo-gif-main
@@ -32,15 +31,18 @@ jobs:
     if: github.actor != 'github-actions[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: write
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: main
           fetch-depth: 1
+          persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -64,6 +66,8 @@ jobs:
         run: node scripts/record-demo.mjs
 
       - name: Commit and push updated GIF
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           if git diff --quiet -- assets/demo.gif; then
             echo "assets/demo.gif is unchanged."
@@ -75,9 +79,10 @@ jobs:
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 | tr -d '\n')"
 
           for attempt in 1 2 3; do
-            git fetch origin main
+            git -c "http.https://github.com/.extraheader=${AUTH_HEADER}" fetch origin main
             git reset --hard origin/main
             cp "$TMP_GIF" assets/demo.gif
             if git diff --quiet -- assets/demo.gif; then
@@ -86,7 +91,7 @@ jobs:
             fi
             git add assets/demo.gif
             git commit -m "docs: update demo GIF"
-            if git push origin HEAD:main; then
+            if git -c "http.https://github.com/.extraheader=${AUTH_HEADER}" push origin HEAD:main; then
               exit 0
             fi
             sleep 2

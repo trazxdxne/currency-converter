@@ -50,12 +50,35 @@
     }
 
     /**
+     * Verifies that a runtime message sender belongs to a top-level extension page
+     * of this extension rather than an untrusted webpage content script or external sender.
+     * @param {any} sender
+     * @param {{ id?: string, getURL?: (path: string) => string } | null | undefined} runtime
+     * @returns {boolean}
+     */
+    function isTrustedSender(sender, runtime) {
+      if (!sender || typeof sender !== 'object') return false;
+      if (!runtime || typeof runtime.getURL !== 'function') return false;
+      if (typeof runtime.id === 'string' && sender.id !== runtime.id) return false;
+      const rawBase = runtime.getURL('');
+      if (typeof rawBase !== 'string' || !rawBase) return false;
+      const base = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
+      if (typeof sender.url !== 'string' || !sender.url.startsWith(base)) return false;
+      if (sender.frameId !== undefined && sender.frameId !== 0) return false;
+      if (sender.tab && typeof sender.tab.url === 'string' && !sender.tab.url.startsWith(base)) {
+        return false;
+      }
+      return true;
+    }
+
+    /**
      * @param {{
      *   fetch: (url: string, init?: any) => Promise<any>,
      *   storage: any,
      *   alarms: { create: (name: string, info: { periodInMinutes: number }) => void },
      *   providers?: any,
      *   permissions?: { contains: (query: { origins: string[] }) => Promise<boolean> } | null,
+     *   runtime?: { id?: string, getURL?: (path: string) => string } | null,
      *   logger?: { warn: (...args: any[]) => void },
      *   timeoutMs?: number
      * }} deps
@@ -64,6 +87,7 @@
       const { storage, alarms } = deps;
       const providers = deps.providers || DefaultProviders;
       const permissions = deps.permissions || null;
+      const runtime = deps.runtime || null;
       const logger = deps.logger || { warn() {} };
       const timeoutMs = deps.timeoutMs || FETCH_TIMEOUT_MS;
       /** @type {Promise<any> | null} */
@@ -92,8 +116,15 @@
         try {
           const response = await deps.fetch(entry.url, {
             headers: entry.headers,
-            signal: AbortSignal.timeout(timeoutMs)
+            signal: AbortSignal.timeout(timeoutMs),
+            credentials: 'omit',
+            referrerPolicy: 'no-referrer',
+            redirect: 'error'
           });
+          if (response.redirected || response.type === 'opaqueredirect') {
+            logger.warn('Rate provider redirect blocked', { provider: entry.id });
+            return { ok: false, error: 'network', provider: entry.id };
+          }
           if (!response.ok) {
             const error = classifyHttpStatus(response.status);
             logger.warn('Rate provider returned an error status', {
@@ -277,9 +308,13 @@
         alarms.create(ALARM_NAME, { periodInMinutes: normalizeInterval(minutes) });
       }
 
-      /** @param {{ action?: string, interval?: unknown, providerId?: string, customApiConfig?: any, secret?: string }} request */
-      function handleMessage(request) {
+      /**
+       * @param {{ action?: string, interval?: unknown, providerId?: string, customApiConfig?: any, secret?: string }} request
+       * @param {any} [sender]
+       */
+      function handleMessage(request, sender) {
         if (!request) return undefined;
+        if (runtime && !isTrustedSender(sender, runtime)) return undefined;
         if (request.action === 'refreshRates') {
           return refresh().catch(() => ({ success: false, error: 'network' }));
         }
@@ -316,6 +351,6 @@
       });
     }
 
-    return Object.freeze({ ALARM_NAME, create, normalizeInterval });
+    return Object.freeze({ ALARM_NAME, create, normalizeInterval, isTrustedSender });
   }
 );

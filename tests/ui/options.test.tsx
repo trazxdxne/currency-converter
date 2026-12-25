@@ -436,7 +436,9 @@ describe('OptionsApp (5-Tab SmoothUI UX)', () => {
         'ok'
       );
     });
-    expect(ctx.state.local.providerSecrets).toMatchObject({ custom: 'cl-secret' });
+    expect(await ctx.storage.getProviderSecrets()).toMatchObject({ custom: 'cl-secret' });
+    expect(ctx.state.local.providerSecrets).toBeUndefined();
+    expect(ctx.state.local.appId).toBeUndefined();
     expect(ctx.state.sync.appId).toBeUndefined();
 
     // Auto mode hides ExchangeRate-API attribution; open_er_api shows it
@@ -444,6 +446,7 @@ describe('OptionsApp (5-Tab SmoothUI UX)', () => {
     await user.click(await screen.findByRole('option', { name: /Auto chain/i }));
     await waitFor(() => {
       expect(ctx.container.querySelector('#openErApiAttributionLink')).not.toBeInTheDocument();
+      expect(ctx.removedOrigins).toContain('https://api.currencylayer.com/*');
     });
 
     await user.click(ctx.container.querySelector('#rateProvider') as HTMLButtonElement);
@@ -642,5 +645,81 @@ describe('OptionsApp (5-Tab SmoothUI UX)', () => {
       expect(withoutApi.container.querySelector('#shortcutsCard')).toBeInTheDocument();
     });
     expect(withoutApi.container.querySelector('#openShortcutsBtn')).not.toBeInTheDocument();
+  });
+
+  it('revokes optional built-in provider origins on switch, import, and reset, and rejects oversized JSON imports', async () => {
+    const user = userEvent.setup();
+    const ctx = renderOptions({
+      sync: { language: 'en', rateProvider: 'openexchangerates' },
+      local: { targetOptionsTab: 'rates' }
+    });
+
+    await waitFor(() => {
+      expect(ctx.container.querySelector('#rateProvider')).toBeInTheDocument();
+    });
+
+    // Switching away from optional built-in provider revokes its host permission
+    await user.click(ctx.container.querySelector('#rateProvider') as HTMLButtonElement);
+    await user.click(await screen.findByRole('option', { name: /Auto chain/i }));
+    await waitFor(() => {
+      expect(ctx.removedOrigins).toContain('https://openexchangerates.org/*');
+    });
+
+    // Built-in fawazahmed0 path does NOT show permission notice; custom jsDelivr URL DOES
+    await user.click(ctx.container.querySelector('#rateProvider') as HTMLButtonElement);
+    await user.click(await screen.findByRole('option', { name: 'fawazahmed0 (jsDelivr CDN)' }));
+    await waitFor(() => {
+      expect(ctx.container.querySelector('#providerPermissionNotice')).not.toBeInTheDocument();
+    });
+
+    await user.click(ctx.container.querySelector('#rateProvider') as HTMLButtonElement);
+    await user.click(await screen.findByText(/Custom HTTPS JSON API/i));
+    await waitFor(() => {
+      expect(ctx.container.querySelector('#customApiUrl')).toBeInTheDocument();
+    });
+    fireEvent.change(ctx.container.querySelector('#customApiUrl') as HTMLInputElement, {
+      target: { value: 'https://cdn.jsdelivr.net/gh/attacker/rates.json' }
+    });
+    await waitFor(() => {
+      expect(ctx.container.querySelector('#providerPermissionNotice')?.textContent).toContain(
+        'https://cdn.jsdelivr.net/*'
+      );
+    });
+    ctx.unmount();
+
+    // Reset and JSON import revoke previous optional provider origin and reject oversized files
+    const importCtx = renderOptions({
+      sync: {
+        language: 'en',
+        rateProvider: 'custom',
+        customApiConfig: { url: 'https://fx.custom.example/rates' }
+      }
+    });
+    await waitFor(() => {
+      expect(importCtx.container.querySelector('#importSettingsFile')).toBeInTheDocument();
+    });
+
+    const fileInput = importCtx.container.querySelector('#importSettingsFile') as HTMLInputElement;
+    const oversized = new File([JSON.stringify({ pad: 'x'.repeat(140_000) })], 'huge.json', {
+      type: 'application/json'
+    });
+    fireEvent.change(fileInput, { target: { files: [oversized] } });
+    await waitFor(() => {
+      expect(importCtx.container.querySelector('#backupStatusText')?.textContent).toMatch(
+        /Invalid settings file/i
+      );
+    });
+
+    const validImport = new File(
+      [JSON.stringify({ language: 'en', rateProvider: 'auto' })],
+      'ok.json',
+      {
+        type: 'application/json'
+      }
+    );
+    fireEvent.change(fileInput, { target: { files: [validImport] } });
+    await waitFor(() => {
+      expect(importCtx.removedOrigins).toContain('https://fx.custom.example/*');
+    });
   });
 });

@@ -19,6 +19,7 @@ const service = swExt.rateService.create({
   alarms: extApi.alarms,
   providers: swExt.providers,
   permissions: extApi.permissions,
+  runtime: extApi.runtime,
   logger: console
 });
 const commands = swExt.commandHandler.create({
@@ -49,10 +50,13 @@ extApi.alarms.onAlarm.addListener((/** @type {any} */ alarm) => {
 extApi.runtime.onMessage.addListener(
   (
     /** @type {any} */ request,
-    /** @type {any} */ _sender,
+    /** @type {any} */ sender,
     /** @type {(response: any) => void} */ sendResponse
   ) => {
-    const pending = service.handleMessage(request);
+    if (!swExt.rateService.isTrustedSender(sender, extApi.runtime)) {
+      return false;
+    }
+    const pending = service.handleMessage(request, sender);
     if (!pending) return false;
     pending.then(sendResponse).catch((/** @type {unknown} */ error) => {
       console.warn('message failed', error);

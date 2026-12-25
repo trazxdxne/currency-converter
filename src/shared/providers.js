@@ -18,7 +18,28 @@
   ),
   () => {
     const RATE_CODE_RE = /^[A-Z]{2,5}$/;
+    const MAX_URL_LENGTH = 2048;
+    const MAX_HEADER_LENGTH = 64;
+    const MAX_FIELD_LENGTH = 128;
+    const HEADER_NAME_RE = /^[A-Za-z0-9!#$%&'*+\-.^_`|~]{1,64}$/;
+    const CONTROL_CHAR_RE = /[\r\n\0]/;
     const BLOCKED_SEGMENTS = new Set(['__proto__', 'constructor', 'prototype']);
+    const FORBIDDEN_HEADERS = new Set([
+      '__proto__',
+      'constructor',
+      'prototype',
+      'host',
+      'cookie',
+      'origin',
+      'referer',
+      'content-length',
+      'transfer-encoding',
+      'connection',
+      'keep-alive',
+      'te',
+      'trailer',
+      'upgrade'
+    ]);
 
     /**
      * @typedef {'none' | 'query' | 'header_bearer' | 'header_custom'} AuthMode
@@ -77,7 +98,7 @@
 
     /** @type {ReadonlyArray<string>} */
     const DEFAULT_HOST_PERMISSIONS = Object.freeze([
-      'https://cdn.jsdelivr.net/*',
+      'https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/*',
       'https://latest.currency-api.pages.dev/*',
       'https://open.er-api.com/*',
       'https://api.frankfurter.dev/*'
@@ -428,27 +449,147 @@
     ]);
 
     /**
+     * Validates an HTTP header token name while blocking prototype keys and restricted headers.
+     * @param {unknown} rawName
+     * @returns {boolean}
+     */
+    function isValidHeaderName(rawName) {
+      if (typeof rawName !== 'string') return false;
+      const trimmed = rawName.trim();
+      if (!HEADER_NAME_RE.test(trimmed)) return false;
+      const lower = trimmed.toLowerCase();
+      if (FORBIDDEN_HEADERS.has(lower)) return false;
+      return !lower.startsWith('proxy-') && !lower.startsWith('sec-');
+    }
+
+    /** @param {number[]} octets */
+    function isPrivateIpv4Octets(octets) {
+      const [a, b, c] = octets;
+      if (a === 0 || a === 10 || a === 127 || a >= 224) return true;
+      if (a === 100 && b >= 64 && b <= 127) return true;
+      if (a === 169 && b === 254) return true;
+      if (a === 172 && b >= 16 && b <= 31) return true;
+      if (a === 192 && b === 168) return true;
+      if (a === 192 && b === 0 && (c === 0 || c === 2)) return true;
+      return a === 198 && (b === 18 || b === 19);
+    }
+
+    /** @param {string} host */
+    function isPrivateIpv4(host) {
+      if (!/^\d+\.\d+\.\d+\.\d+$/.test(host)) return false;
+      const octets = host.split('.').map((part) => Number.parseInt(part, 10));
+      if (octets.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
+      return isPrivateIpv4Octets(octets);
+    }
+
+    /** @param {string} rawHost */
+    function isPrivateIpv6(rawHost) {
+      const ip = rawHost.replace(/^\[|\]$/g, '').toLowerCase();
+      if (!ip.includes(':')) return false;
+      if (ip === '::' || ip === '::1') return true;
+      if (ip.startsWith('::ffff:')) {
+        const tail = ip.slice(7);
+        if (tail.includes('.')) return isPrivateIpv4(tail);
+        const hexParts = tail.split(':');
+        if (hexParts.length !== 2) return true;
+        const hi = Number.parseInt(hexParts[0], 16);
+        const lo = Number.parseInt(hexParts[1], 16);
+        if (Number.isNaN(hi) || Number.isNaN(lo)) return true;
+        return isPrivateIpv4Octets([(hi >> 8) & 0xff, hi & 0xff, (lo >> 8) & 0xff, lo & 0xff]);
+      }
+      const first = ip.split(':')[0];
+      if (!first) return true;
+      const head = Number.parseInt(first, 16);
+      if (Number.isNaN(head)) return true;
+      if ((head & 0xfe00) === 0xfc00) return true;
+      if ((head & 0xffc0) === 0xfe80 || (head & 0xffc0) === 0xfec0) return true;
+      if ((head & 0xff00) === 0xff00 || head === 0x0100) return true;
+      return head === 0x2001 && ip.startsWith('2001:db8:');
+    }
+
+    /**
+     * Rejects localhost, single-label internal hosts, and private/loopback/link-local IPs.
+     * @param {string} rawHostname
+     * @returns {boolean}
+     */
+    function isDisallowedHost(rawHostname) {
+      const host = rawHostname
+        .toLowerCase()
+        .replace(/^\[|\]$/g, '')
+        .replace(/\.+$/, '');
+      if (!host) return true;
+      if (
+        host === 'localhost' ||
+        host.endsWith('.localhost') ||
+        host.endsWith('.local') ||
+        host.endsWith('.localdomain')
+      ) {
+        return true;
+      }
+      if (rawHostname.startsWith('[') || host.includes(':')) {
+        return isPrivateIpv6(host);
+      }
+      if (!host.includes('.')) return true;
+      return isPrivateIpv4(host);
+    }
+
+    /**
+     * Parses and validates a provider HTTPS URL template, preventing userinfo smuggling,
+     * authority injection via {{API_KEY}}, and requests to local/private networks.
+     * @param {unknown} rawUrl
+     * @returns {{ ok: true, parsed: URL, origin: string } | { ok: false, error: 'invalid_url' | 'https_required' | 'disallowed_host' }}
+     */
+    function parseSafeProviderUrl(rawUrl) {
+      if (typeof rawUrl !== 'string') return { ok: false, error: 'invalid_url' };
+      const trimmed = rawUrl.trim();
+      if (!trimmed || trimmed.length > MAX_URL_LENGTH || CONTROL_CHAR_RE.test(trimmed)) {
+        return { ok: false, error: 'invalid_url' };
+      }
+      try {
+        const urlA = new URL(trimmed.replaceAll('{{API_KEY}}', 'placeholder_a'));
+        const urlB = new URL(trimmed.replaceAll('{{API_KEY}}', 'placeholder_b'));
+        if (urlA.protocol !== 'https:' || urlB.protocol !== 'https:') {
+          return { ok: false, error: 'https_required' };
+        }
+        if (urlA.username || urlA.password || urlB.username || urlB.password) {
+          return { ok: false, error: 'invalid_url' };
+        }
+        if (!urlA.hostname || urlA.origin !== urlB.origin) {
+          return { ok: false, error: 'invalid_url' };
+        }
+        if (isDisallowedHost(urlA.hostname)) {
+          return { ok: false, error: 'disallowed_host' };
+        }
+        return { ok: true, parsed: urlA, origin: `https://${urlA.hostname}/*` };
+      } catch {
+        return { ok: false, error: 'invalid_url' };
+      }
+    }
+
+    /**
      * Converts an HTTPS URL into a Chrome host-permission origin match pattern.
      * @param {unknown} rawUrl
      * @returns {string | null}
      */
     function toOriginPattern(rawUrl) {
-      if (typeof rawUrl !== 'string') return null;
-      const trimmed = rawUrl.trim();
-      if (!trimmed) return null;
-      try {
-        const sanitized = trimmed.replaceAll('{{API_KEY}}', 'placeholder');
-        const parsed = new URL(sanitized);
-        if (parsed.protocol !== 'https:' || !parsed.hostname) return null;
-        return `https://${parsed.hostname}/*`;
-      } catch {
-        return null;
-      }
+      const checked = parseSafeProviderUrl(rawUrl);
+      return checked.ok ? checked.origin : null;
     }
 
-    /** @param {string | null} origin */
-    function isBuiltinHost(origin) {
-      return Boolean(origin && DEFAULT_HOST_SET.has(origin));
+    /**
+     * Returns true only when a URL or exact match pattern is covered by manifest host_permissions.
+     * @param {string | null} urlOrPattern
+     */
+    function isBuiltinHost(urlOrPattern) {
+      if (typeof urlOrPattern !== 'string' || !urlOrPattern) return false;
+      if (DEFAULT_HOST_SET.has(urlOrPattern)) return true;
+      if (urlOrPattern.endsWith('/*')) return false;
+      const checked = parseSafeProviderUrl(urlOrPattern);
+      if (!checked.ok || checked.parsed.port) return false;
+      const normalized = `${checked.parsed.origin}${checked.parsed.pathname}`;
+      return DEFAULT_HOST_PERMISSIONS.some((pattern) =>
+        normalized.startsWith(pattern.slice(0, -1))
+      );
     }
 
     /** @param {unknown} id */
@@ -479,20 +620,37 @@
         name: String(src.name ?? '')
           .trim()
           .slice(0, 64),
-        url: String(src.url ?? '').trim(),
+        url: String(src.url ?? '')
+          .trim()
+          .slice(0, MAX_URL_LENGTH),
         authMode,
-        authParamOrHeader: String(src.authParamOrHeader ?? '').trim(),
+        authParamOrHeader: String(src.authParamOrHeader ?? '')
+          .trim()
+          .slice(0, MAX_HEADER_LENGTH),
         format,
-        ratesPath: String(src.ratesPath ?? '').trim(),
-        valueField: String(src.valueField ?? '').trim(),
-        codeField: String(src.codeField ?? 'code').trim(),
-        arrayRateField: String(src.arrayRateField ?? 'rate').trim(),
-        scaleField: String(src.scaleField ?? '').trim(),
+        ratesPath: String(src.ratesPath ?? '')
+          .trim()
+          .slice(0, MAX_FIELD_LENGTH),
+        valueField: String(src.valueField ?? '')
+          .trim()
+          .slice(0, MAX_FIELD_LENGTH),
+        codeField: String(src.codeField ?? 'code')
+          .trim()
+          .slice(0, MAX_FIELD_LENGTH),
+        arrayRateField: String(src.arrayRateField ?? 'rate')
+          .trim()
+          .slice(0, MAX_FIELD_LENGTH),
+        scaleField: String(src.scaleField ?? '')
+          .trim()
+          .slice(0, MAX_FIELD_LENGTH),
         keyPrefixToStrip: String(src.keyPrefixToStrip ?? '')
           .trim()
-          .toUpperCase(),
+          .toUpperCase()
+          .slice(0, 12),
         baseCurrency: RATE_CODE_RE.test(baseRaw) ? baseRaw : 'USD',
-        basePath: String(src.basePath ?? '').trim(),
+        basePath: String(src.basePath ?? '')
+          .trim()
+          .slice(0, MAX_FIELD_LENGTH),
         invertedRates: Boolean(src.invertedRates)
       };
     }
@@ -503,30 +661,31 @@
      */
     function validateCustomConfig(raw) {
       const config = sanitizeCustomConfig(raw);
-      if (!config.url) return { ok: false, error: 'invalid_url' };
-      try {
-        const parsed = new URL(config.url.replaceAll('{{API_KEY}}', 'placeholder'));
-        if (parsed.protocol !== 'https:') return { ok: false, error: 'https_required' };
-      } catch {
-        return { ok: false, error: 'invalid_url' };
-      }
-      const origin = toOriginPattern(config.url);
-      if (!origin) return { ok: false, error: 'invalid_url' };
+      const checkedUrl = parseSafeProviderUrl(config.url);
+      if (!checkedUrl.ok) return { ok: false, error: checkedUrl.error };
 
       if (!RATE_CODE_RE.test(config.baseCurrency)) {
         return { ok: false, error: 'invalid_base_currency' };
       }
-      if (
-        (config.authMode === 'query' || config.authMode === 'header_custom') &&
-        !config.authParamOrHeader &&
-        !config.url.includes('{{API_KEY}}')
-      ) {
-        return { ok: false, error: 'missing_auth_param' };
+      if (config.authMode === 'header_custom') {
+        if (!config.authParamOrHeader && !config.url.includes('{{API_KEY}}')) {
+          return { ok: false, error: 'missing_auth_param' };
+        }
+        if (config.authParamOrHeader && !isValidHeaderName(config.authParamOrHeader)) {
+          return { ok: false, error: 'invalid_auth_header' };
+        }
+      } else if (config.authMode === 'query') {
+        if (!config.authParamOrHeader && !config.url.includes('{{API_KEY}}')) {
+          return { ok: false, error: 'missing_auth_param' };
+        }
+        if (config.authParamOrHeader && CONTROL_CHAR_RE.test(config.authParamOrHeader)) {
+          return { ok: false, error: 'invalid_auth_header' };
+        }
       }
       if (config.format === 'array' && (!config.codeField || !config.arrayRateField)) {
         return { ok: false, error: 'missing_array_fields' };
       }
-      return { ok: true, config, origin };
+      return { ok: true, config, origin: checkedUrl.origin };
     }
 
     /**
@@ -729,38 +888,58 @@
      * @param {string} [secret='']
      */
     function buildRequest(spec, secret = '') {
+      const checkedTemplate = parseSafeProviderUrl(spec.url);
+      if (!checkedTemplate.ok) {
+        throw new Error(`Invalid provider URL: ${checkedTemplate.error}`);
+      }
       const cleanSecret = typeof secret === 'string' ? secret.trim() : '';
+      if (CONTROL_CHAR_RE.test(cleanSecret)) {
+        throw new Error('Provider secret contains control characters');
+      }
+
       const rawUrl = spec.url.includes('{{API_KEY}}')
         ? spec.url.replaceAll('{{API_KEY}}', encodeURIComponent(cleanSecret))
         : spec.url;
 
       const parsed = new URL(rawUrl);
-      if (parsed.protocol !== 'https:') {
-        throw new Error('Provider URL must use HTTPS');
+      if (
+        parsed.protocol !== 'https:' ||
+        parsed.origin !== checkedTemplate.parsed.origin ||
+        parsed.username ||
+        parsed.password
+      ) {
+        throw new Error('Provider URL failed safety verification');
       }
 
       /** @type {Record<string, string>} */
-      const headers = { Accept: 'application/json' };
+      const headers = Object.assign(Object.create(null), { Accept: 'application/json' });
       const paramName = spec.authParamOrHeader ? spec.authParamOrHeader.trim() : '';
 
       if (cleanSecret) {
         if (spec.authMode === 'query' && !spec.url.includes('{{API_KEY}}') && paramName) {
+          if (CONTROL_CHAR_RE.test(paramName)) {
+            throw new Error('Invalid query parameter name');
+          }
           parsed.searchParams.set(paramName, cleanSecret);
         } else if (spec.authMode === 'header_bearer') {
           headers.Authorization = `Bearer ${cleanSecret}`;
         } else if (spec.authMode === 'header_custom' && paramName) {
+          if (!isValidHeaderName(paramName)) {
+            throw new Error('Invalid custom header name');
+          }
           headers[paramName] = cleanSecret;
         }
       }
 
+      const finalUrl = parsed.toString();
       const origin = `https://${parsed.hostname}/*`;
       return {
         id: spec.id,
         label: spec.label,
-        url: parsed.toString(),
+        url: finalUrl,
         headers,
         origin,
-        requiresOptionalPermission: !isBuiltinHost(origin),
+        requiresOptionalPermission: !isBuiltinHost(finalUrl),
         extractor: spec.extractor,
         attributionUrl: spec.attributionUrl || '',
         attributionLabel: spec.attributionLabel || ''
@@ -840,6 +1019,7 @@
       DEFAULT_CUSTOM_CONFIG,
       CUSTOM_TEMPLATES,
       CATALOG,
+      isValidHeaderName,
       toOriginPattern,
       isBuiltinHost,
       getProvider,
