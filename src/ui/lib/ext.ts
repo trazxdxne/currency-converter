@@ -158,7 +158,18 @@ export interface PermissionsPort {
   remove: (query: { origins: string[] }) => Promise<boolean>;
 }
 
+export interface CommandInfo {
+  name?: string;
+  description?: string;
+  shortcut?: string;
+}
+
+export interface CommandsPort {
+  getAll?: () => Promise<CommandInfo[]>;
+}
+
 export interface TabsPort {
+  create?: (createProperties: { url: string }) => Promise<unknown> | undefined;
   query?: (queryInfo: { active: boolean; currentWindow: boolean }) => Promise<chrome.tabs.Tab[]>;
   sendMessage?: (
     tabId: number,
@@ -342,6 +353,31 @@ export function getChromeRuntime(): RuntimePort | null {
 
 export function getChromeTabs(): TabsPort | null {
   return typeof chrome !== 'undefined' && chrome.tabs ? (chrome.tabs as unknown as TabsPort) : null;
+}
+
+export function getChromeCommands(): CommandsPort | null {
+  return typeof chrome !== 'undefined' && chrome.commands
+    ? (chrome.commands as unknown as CommandsPort)
+    : null;
+}
+
+export async function loadCommandShortcuts(
+  commands: CommandsPort | null | undefined
+): Promise<Record<string, string>> {
+  if (!commands || typeof commands.getAll !== 'function') return {};
+  try {
+    const list = await Promise.resolve(commands.getAll());
+    if (!Array.isArray(list)) return {};
+    const out: Record<string, string> = {};
+    for (const item of list) {
+      if (item && typeof item.name === 'string' && item.name.length > 0) {
+        out[item.name] = typeof item.shortcut === 'string' ? item.shortcut.trim() : '';
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
 }
 
 export function getChromePermissions(): PermissionsPort | null {

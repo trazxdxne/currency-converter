@@ -1,5 +1,6 @@
 import {
   Download,
+  ExternalLink,
   Eye,
   Gauge,
   Keyboard,
@@ -38,11 +39,18 @@ export interface GeneralTabProps {
   targetOptions: CurrencyComboboxOption[];
   i18n: I18nApi;
   backupStatus: { state: 'hidden' | 'ok' | 'error'; text: string };
+  shortcuts?: Record<string, string>;
+  onOpenShortcuts?: () => void;
   onPatch: (patch: Partial<ExtensionSettings>, options?: { immediateTheme?: boolean }) => void;
   onExportSettings: () => void;
   onImportSettings: (file: File) => void;
   onResetSettings: () => void;
 }
+
+const SHORTCUT_ITEMS = [
+  { name: 'toggle-site', labelKey: 'shortcutToggleSite' },
+  { name: 'toggle-display-mode', labelKey: 'shortcutToggleDisplay' }
+] as const;
 
 export function GeneralTab({
   settings,
@@ -50,6 +58,8 @@ export function GeneralTab({
   targetOptions,
   i18n,
   backupStatus,
+  shortcuts,
+  onOpenShortcuts,
   onPatch,
   onExportSettings,
   onImportSettings,
@@ -255,21 +265,50 @@ export function GeneralTab({
         description={i18n.t(lang, 'shortcutsSub')}
       >
         <div className="flex flex-col gap-2 text-xs">
-          <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-secondary/35 px-3 py-2">
-            <span className="text-foreground">{i18n.t(lang, 'shortcutToggleSite')}</span>
-            <kbd className="rounded-md border border-border bg-background px-2 py-0.5 font-mono text-[11px] text-foreground">
-              Alt+Shift+C
-            </kbd>
+          {SHORTCUT_ITEMS.map((cmd) => {
+            const binding = shortcuts?.[cmd.name]?.trim() || '';
+            return (
+              <div
+                key={cmd.name}
+                className="flex items-center justify-between gap-2 rounded-lg border border-border bg-secondary/35 px-3 py-2"
+              >
+                <span className="text-foreground">{i18n.t(lang, cmd.labelKey)}</span>
+                {binding ? (
+                  <kbd
+                    data-shortcut-command={cmd.name}
+                    className="rounded-md border border-border bg-background px-2 py-0.5 font-mono text-[11px] text-foreground"
+                  >
+                    {binding}
+                  </kbd>
+                ) : (
+                  <span
+                    data-shortcut-command={cmd.name}
+                    data-shortcut-unset="true"
+                    className="rounded-md border border-border border-dashed bg-background/60 px-2 py-0.5 text-[11px] text-muted-foreground"
+                  >
+                    {i18n.t(lang, 'shortcutNotSet')}
+                  </span>
+                )}
+              </div>
+            );
+          })}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <p className="text-[11px] text-muted-foreground">
+              {i18n.t(lang, 'shortcutsCustomizeHint')}
+            </p>
+            {onOpenShortcuts && (
+              <SmoothButton
+                id="openShortcutsBtn"
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={onOpenShortcuts}
+              >
+                <ExternalLink className="size-3.5" aria-hidden="true" />
+                <span>{i18n.t(lang, 'shortcutsOpenBtn')}</span>
+              </SmoothButton>
+            )}
           </div>
-          <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-secondary/35 px-3 py-2">
-            <span className="text-foreground">{i18n.t(lang, 'shortcutToggleDisplay')}</span>
-            <kbd className="rounded-md border border-border bg-background px-2 py-0.5 font-mono text-[11px] text-foreground">
-              Alt+Shift+X
-            </kbd>
-          </div>
-          <p className="text-[11px] text-muted-foreground">
-            {i18n.t(lang, 'shortcutsCustomizeHint')}
-          </p>
         </div>
       </SettingsCard>
 

@@ -343,8 +343,25 @@ test.describe('Unpacked MV3 Extension E2E', () => {
     await optionsPage.locator('[data-fee-preset="5"]').click();
     await expect(shopPage.locator('#usdItem .cur-conv-rub')).toContainText('9450 ₽');
 
-    // Tab 1 General: Replace mode removes duplicate trailing USD and still shows custom tooltip
+    // Tab 1 General: Live shortcuts card matches chrome.commands.getAll() and shows configure button
     await optionsPage.locator('#tab-general').click();
+    await expect(optionsPage.locator('#shortcutsCard')).toBeVisible();
+    await expect(optionsPage.locator('#openShortcutsBtn')).toBeVisible();
+    const liveToggleSiteShortcut = await optionsPage.evaluate(async () => {
+      const list = await chrome.commands.getAll();
+      return (list.find((item) => item.name === 'toggle-site')?.shortcut || '').trim();
+    });
+    if (liveToggleSiteShortcut) {
+      await expect(optionsPage.locator('[data-shortcut-command="toggle-site"]')).toHaveText(
+        liveToggleSiteShortcut
+      );
+    } else {
+      await expect(optionsPage.locator('[data-shortcut-command="toggle-site"]')).toHaveText(
+        /^(Not set|Не назначено)$/
+      );
+    }
+
+    // Tab 1 General: Replace mode removes duplicate trailing USD and still shows custom tooltip
     await optionsPage.locator('label:has(#modeReplace)').click();
     await expect(shopPage.locator('#steamUsdItem .cur-conv-wrap')).toHaveClass(/cur-conv-replace/);
     await expect(shopPage.locator('#steamUsdItem .cur-conv-rub')).toHaveText('1900 ₽');

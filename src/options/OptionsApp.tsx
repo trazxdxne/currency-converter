@@ -6,15 +6,20 @@ import { TabsIndicator, TabsList, TabsPanel, TabsRoot, TabsTab } from '@/compone
 import { BrandMark } from '@/ui/components/BrandMark';
 import type { CurrencyComboboxOption } from '@/ui/components/CurrencyCombobox';
 import {
+  type CommandsPort,
   type ExtensionSettings,
+  getChromeCommands,
   getChromePermissions,
   getChromeRuntime,
+  getChromeTabs,
   getCurrencyExt,
+  loadCommandShortcuts,
   type PermissionsPort,
   type RatesRecord,
   type RuntimePort,
   type StorageApi,
-  sendRuntimePromise
+  sendRuntimePromise,
+  type TabsPort
 } from '@/ui/lib/ext';
 import { LiveSandbox } from './components/LiveSandbox';
 import { CurrenciesTab } from './tabs/CurrenciesTab';
@@ -39,6 +44,8 @@ export interface OptionsAppProps {
   storage?: StorageApi;
   runtime?: RuntimePort | null;
   permissions?: PermissionsPort | null;
+  commands?: CommandsPort | null;
+  tabs?: TabsPort | null;
   saveDebounceMs?: number;
 }
 
@@ -46,6 +53,8 @@ export function OptionsApp({
   storage: storageProp,
   runtime: runtimeProp,
   permissions: permissionsProp,
+  commands: commandsProp,
+  tabs: tabsProp,
   saveDebounceMs = 250
 }: OptionsAppProps) {
   const ext = useMemo(() => getCurrencyExt(), []);
@@ -53,6 +62,8 @@ export function OptionsApp({
   const storage = storageProp ?? ext.storage;
   const runtime = runtimeProp === undefined ? getChromeRuntime() : runtimeProp;
   const permissions = permissionsProp === undefined ? getChromePermissions() : permissionsProp;
+  const commands = commandsProp === undefined ? getChromeCommands() : commandsProp;
+  const tabs = tabsProp === undefined ? getChromeTabs() : tabsProp;
 
   const [ready, setReady] = useState(false);
   const [activeTab, setActiveTab] = useState<TabId>('general');
@@ -77,6 +88,7 @@ export function OptionsApp({
     state: 'hidden' | 'ok' | 'error';
     text: string;
   }>({ state: 'hidden', text: '' });
+  const [shortcuts, setShortcuts] = useState<Record<string, string>>({});
 
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const settingsRef = useRef<ExtensionSettings>(settings);
@@ -149,6 +161,34 @@ export function OptionsApp({
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     };
   }, [i18n, providers, storage]);
+
+  useEffect(() => {
+    let active = true;
+    let seq = 0;
+    const refreshShortcuts = () => {
+      const current = ++seq;
+      void loadCommandShortcuts(commands).then((map) => {
+        if (active && current === seq) {
+          setShortcuts(map);
+        }
+      });
+    };
+    refreshShortcuts();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') refreshShortcuts();
+    };
+    window.addEventListener('focus', refreshShortcuts);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', refreshShortcuts);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [commands]);
+
+  const handleOpenShortcuts = useCallback(() => {
+    void Promise.resolve(tabs?.create?.({ url: 'chrome://extensions/shortcuts' })).catch(() => {});
+  }, [tabs]);
 
   const engine = useMemo(
     () => converter.compile({ settings, rates: ratesData.rates }),
@@ -586,6 +626,8 @@ export function OptionsApp({
                   targetOptions={targetOptions}
                   i18n={i18n}
                   backupStatus={backupStatus}
+                  shortcuts={shortcuts}
+                  onOpenShortcuts={tabs?.create ? handleOpenShortcuts : undefined}
                   onPatch={handlePatch}
                   onExportSettings={handleExportSettings}
                   onImportSettings={handleImportSettings}

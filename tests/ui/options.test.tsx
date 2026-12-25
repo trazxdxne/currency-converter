@@ -5,10 +5,13 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { TooltipProvider } from '@/components/smoothui/tooltip';
 import { OptionsApp } from '@/options/OptionsApp';
 import {
+  type CommandInfo,
+  type CommandsPort,
   getCurrencyExt,
   type PermissionsPort,
   type RuntimePort,
-  type StorageApi
+  type StorageApi,
+  type TabsPort
 } from '@/ui/lib/ext';
 
 beforeEach(() => {
@@ -69,15 +72,25 @@ function renderOptions({
   failSave = false,
   failSendMessage = false,
   permissionsGrant = true,
+  commands: commandsInput,
   testProviderResponse = { ok: true, count: 170, rates: { USD: 1, RUB: 85 } } as Record<
     string,
     unknown
   >
+}: {
+  sync?: Record<string, unknown>;
+  local?: Record<string, unknown>;
+  failSave?: boolean;
+  failSendMessage?: boolean;
+  permissionsGrant?: boolean;
+  commands?: CommandInfo[] | (() => Promise<CommandInfo[]>);
+  testProviderResponse?: Record<string, unknown>;
 } = {}) {
   const { adapter: storage, state } = createMemoryStorage(sync, local, failSave);
   const messages: Record<string, unknown>[] = [];
   const requestedOrigins: string[] = [];
   const removedOrigins: string[] = [];
+  const openedUrls: string[] = [];
 
   const runtime: RuntimePort = {
     getManifest: () => ({ version: '3.0.0' }),
@@ -106,6 +119,19 @@ function renderOptions({
     }
   };
 
+  const commands: CommandsPort = {
+    async getAll() {
+      if (typeof commandsInput === 'function') return commandsInput();
+      return commandsInput ?? [];
+    }
+  };
+
+  const tabs: TabsPort = {
+    async create({ url }) {
+      openedUrls.push(url);
+    }
+  };
+
   const result = render(
     <MotionConfig reducedMotion="always">
       <TooltipProvider>
@@ -113,6 +139,8 @@ function renderOptions({
           storage={storage}
           runtime={runtime}
           permissions={permissions}
+          commands={commands}
+          tabs={tabs}
           saveDebounceMs={10}
         />
       </TooltipProvider>
@@ -125,7 +153,8 @@ function renderOptions({
     state,
     messages,
     requestedOrigins,
-    removedOrigins
+    removedOrigins,
+    openedUrls
   };
 }
 
@@ -459,15 +488,50 @@ describe('OptionsApp (5-Tab SmoothUI UX)', () => {
 
   it('supports allowlist mode, selection chip toggle, shortcuts card, and manual rate overrides', async () => {
     const user = userEvent.setup();
+    let liveCommands: CommandInfo[] = [
+      { name: 'toggle-site', shortcut: '' },
+      { name: 'toggle-display-mode', shortcut: '' }
+    ];
     const ctx = renderOptions({
-      sync: { language: 'en', targetCurrency: 'RUB', roundingStep: '1' }
+      sync: { language: 'en', targetCurrency: 'RUB', roundingStep: '1' },
+      commands: async () => liveCommands
     });
 
     await waitFor(() => {
       expect(ctx.container.querySelector('#shortcutsCard')).toBeInTheDocument();
     });
-    expect(ctx.container.querySelector('#shortcutsCard')?.textContent).toContain('Alt+Shift+C');
-    expect(ctx.container.querySelector('#shortcutsCard')?.textContent).toContain('Alt+Shift+X');
+    const toggleSiteBadge = ctx.container.querySelector('[data-shortcut-command="toggle-site"]');
+    const toggleModeBadge = ctx.container.querySelector(
+      '[data-shortcut-command="toggle-display-mode"]'
+    );
+    expect(toggleSiteBadge?.getAttribute('data-shortcut-unset')).toBe('true');
+    expect(toggleSiteBadge?.textContent).toBe('Not set');
+    expect(toggleModeBadge?.getAttribute('data-shortcut-unset')).toBe('true');
+    expect(toggleModeBadge?.textContent).toBe('Not set');
+    expect(ctx.container.querySelector('#shortcutsCard')?.textContent).not.toContain('Alt+Shift+C');
+    expect(ctx.container.querySelector('#shortcutsCard')?.textContent).not.toContain('Alt+Shift+X');
+
+    liveCommands = [
+      { name: 'toggle-site', shortcut: 'Alt+Shift+C' },
+      { name: 'toggle-display-mode', shortcut: 'Ctrl+Shift+M' }
+    ];
+    window.dispatchEvent(new Event('focus'));
+    await waitFor(() => {
+      expect(
+        ctx.container.querySelector('[data-shortcut-command="toggle-site"]')?.textContent
+      ).toBe('Alt+Shift+C');
+      expect(
+        ctx.container.querySelector('[data-shortcut-command="toggle-display-mode"]')?.textContent
+      ).toBe('Ctrl+Shift+M');
+    });
+    expect(
+      ctx.container
+        .querySelector('[data-shortcut-command="toggle-site"]')
+        ?.getAttribute('data-shortcut-unset')
+    ).toBeNull();
+
+    await user.click(ctx.container.querySelector('#openShortcutsBtn') as HTMLButtonElement);
+    expect(ctx.openedUrls).toEqual(['chrome://extensions/shortcuts']);
 
     const chipSwitch = ctx.container.querySelector('#selectionChipSwitch') as HTMLElement;
     await user.click(chipSwitch);
