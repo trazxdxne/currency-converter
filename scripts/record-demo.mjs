@@ -328,6 +328,7 @@ async function main() {
       args: [
         `--disable-extensions-except=${EXTENSION_PATH}`,
         `--load-extension=${EXTENSION_PATH}`,
+        '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
         '--force-dark-mode'
       ]
     });
@@ -390,6 +391,9 @@ async function main() {
           headers: { 'Content-Type': 'application/json' }
         });
       };
+      if (typeof service !== 'undefined' && typeof service.refresh === 'function') {
+        await service.refresh();
+      }
       await ext.storage.runMigrations();
       await chrome.storage.sync.set({ language: 'en', theme: 'dark', targetCurrency: 'RUB' });
       await ext.storage.saveRates(rates, 'open_er_api');
