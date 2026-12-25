@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Currency Converter",
-  "version": "26.1225.62",
+  "version": "26.1225.16291",
   "description": "Automatically converts prices on web pages into your chosen currency.",
   "permissions": ["storage", "alarms", "activeTab"],
   "host_permissions": [
