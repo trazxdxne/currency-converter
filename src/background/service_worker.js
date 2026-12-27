@@ -3,6 +3,11 @@
 if (typeof importScripts === 'function') {
   importScripts(
     '../shared/currencies.js',
+    '../shared/settings_schema.js',
+    '../shared/domain_rules.js',
+    '../shared/secret_vault.js',
+    '../shared/provider_url.js',
+    '../shared/provider_extract.js',
     '../shared/providers.js',
     '../shared/storage.js',
     'rate_service.js',

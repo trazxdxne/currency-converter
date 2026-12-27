@@ -255,29 +255,7 @@
         if (providerId === 'custom') {
           const validated = providers.validateCustomConfig(params?.customApiConfig);
           if (!validated.ok) return { ok: false, error: validated.error };
-          const cfg = validated.config;
-          const entry = providers.buildRequest(
-            {
-              id: 'custom',
-              label: cfg.name || 'Custom API',
-              url: cfg.url,
-              authMode: cfg.authMode,
-              authParamOrHeader: cfg.authParamOrHeader,
-              extractor: {
-                ratesPath: cfg.ratesPath,
-                format: cfg.format,
-                valueField: cfg.valueField || undefined,
-                codeField: cfg.codeField || undefined,
-                arrayRateField: cfg.arrayRateField || undefined,
-                scaleField: cfg.scaleField || undefined,
-                keyPrefixToStrip: cfg.keyPrefixToStrip || undefined,
-                baseCurrency: cfg.baseCurrency,
-                basePath: cfg.basePath || undefined,
-                invertedRates: cfg.invertedRates
-              }
-            },
-            secret
-          );
+          const entry = providers.buildCustomRequest(validated.config, secret);
           const res = await tryProvider(entry);
           if (!res.ok) return { ok: false, error: res.error, status: res.status };
           return {

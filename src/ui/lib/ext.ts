@@ -1,6 +1,12 @@
 import '../../shared/currencies.js';
+import '../../shared/settings_schema.js';
+import '../../shared/domain_rules.js';
+import '../../shared/secret_vault.js';
+import '../../shared/provider_url.js';
+import '../../shared/provider_extract.js';
 import '../../shared/providers.js';
 import '../../shared/storage.js';
+import '../../shared/converter_format.js';
 import '../../shared/converter.js';
 import '../../shared/i18n.js';
 

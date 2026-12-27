@@ -8,6 +8,11 @@ const GECKO_MIN_VERSION = '142.0';
 
 const FIREFOX_BACKGROUND_SCRIPTS = Object.freeze([
   'src/shared/currencies.js',
+  'src/shared/settings_schema.js',
+  'src/shared/domain_rules.js',
+  'src/shared/secret_vault.js',
+  'src/shared/provider_url.js',
+  'src/shared/provider_extract.js',
   'src/shared/providers.js',
   'src/shared/storage.js',
   'src/background/rate_service.js',

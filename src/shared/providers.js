@@ -1,46 +1,25 @@
 // @ts-check
 /**
  * CurrencyExt.providers - Single-source provider catalog, MV3-safe request
- * builder, eval-free JSON rate extractor (map/array, nested value, scale,
- * prefix stripping, string coercion, USD rebasing), and custom API validation.
+ * builder, custom API validation, and fallback chain resolution.
  */
 ((root, factory) => {
-  const api = factory();
+  if (!root.CurrencyExt) root.CurrencyExt = {};
+  const ns = /** @type {Record<string, any>} */ (root.CurrencyExt);
+  const providerUrl =
+    typeof module === 'object' && module.exports ? require('./provider_url.js') : ns.providerUrl;
+  const providerExtract =
+    typeof module === 'object' && module.exports
+      ? require('./provider_extract.js')
+      : ns.providerExtract;
+  const api = factory(providerUrl, providerExtract);
   if (typeof module === 'object' && module.exports) {
     module.exports = api;
   }
-  if (!root.CurrencyExt) root.CurrencyExt = {};
-  const ns = /** @type {Record<string, unknown>} */ (root.CurrencyExt);
   ns.providers = api;
 })(
-  /** @type {typeof globalThis & { CurrencyExt?: Record<string, unknown> }} */ (
-    typeof globalThis !== 'undefined' ? globalThis : this
-  ),
-  () => {
-    const RATE_CODE_RE = /^[A-Z]{2,5}$/;
-    const MAX_URL_LENGTH = 2048;
-    const MAX_HEADER_LENGTH = 64;
-    const MAX_FIELD_LENGTH = 128;
-    const HEADER_NAME_RE = /^[A-Za-z0-9!#$%&'*+\-.^_`|~]{1,64}$/;
-    const CONTROL_CHAR_RE = /[\r\n\0]/;
-    const BLOCKED_SEGMENTS = new Set(['__proto__', 'constructor', 'prototype']);
-    const FORBIDDEN_HEADERS = new Set([
-      '__proto__',
-      'constructor',
-      'prototype',
-      'host',
-      'cookie',
-      'origin',
-      'referer',
-      'content-length',
-      'transfer-encoding',
-      'connection',
-      'keep-alive',
-      'te',
-      'trailer',
-      'upgrade'
-    ]);
-
+  /** @type {any} */ (typeof globalThis !== 'undefined' ? globalThis : this),
+  (/** @type {any} */ ProviderUrl, /** @type {any} */ ProviderExtract) => {
     /**
      * @typedef {'none' | 'query' | 'header_bearer' | 'header_custom'} AuthMode
      * @typedef {'map' | 'array'} ResponseFormat
@@ -95,16 +74,6 @@
      * @property {string} label
      * @property {Partial<CustomApiConfig>} config
      */
-
-    /** @type {ReadonlyArray<string>} */
-    const DEFAULT_HOST_PERMISSIONS = Object.freeze([
-      'https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/*',
-      'https://latest.currency-api.pages.dev/*',
-      'https://open.er-api.com/*',
-      'https://api.frankfurter.dev/*'
-    ]);
-
-    const DEFAULT_HOST_SET = new Set(DEFAULT_HOST_PERMISSIONS);
 
     /** @type {ReadonlyArray<ProviderMeta>} */
     const CATALOG = Object.freeze([
@@ -448,150 +417,6 @@
       })
     ]);
 
-    /**
-     * Validates an HTTP header token name while blocking prototype keys and restricted headers.
-     * @param {unknown} rawName
-     * @returns {boolean}
-     */
-    function isValidHeaderName(rawName) {
-      if (typeof rawName !== 'string') return false;
-      const trimmed = rawName.trim();
-      if (!HEADER_NAME_RE.test(trimmed)) return false;
-      const lower = trimmed.toLowerCase();
-      if (FORBIDDEN_HEADERS.has(lower)) return false;
-      return !lower.startsWith('proxy-') && !lower.startsWith('sec-');
-    }
-
-    /** @param {number[]} octets */
-    function isPrivateIpv4Octets(octets) {
-      const [a, b, c] = octets;
-      if (a === 0 || a === 10 || a === 127 || a >= 224) return true;
-      if (a === 100 && b >= 64 && b <= 127) return true;
-      if (a === 169 && b === 254) return true;
-      if (a === 172 && b >= 16 && b <= 31) return true;
-      if (a === 192 && b === 168) return true;
-      if (a === 192 && b === 0 && (c === 0 || c === 2)) return true;
-      return a === 198 && (b === 18 || b === 19);
-    }
-
-    /** @param {string} host */
-    function isPrivateIpv4(host) {
-      if (!/^\d+\.\d+\.\d+\.\d+$/.test(host)) return false;
-      const octets = host.split('.').map((part) => Number.parseInt(part, 10));
-      if (octets.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
-      return isPrivateIpv4Octets(octets);
-    }
-
-    /** @param {string} rawHost */
-    function isPrivateIpv6(rawHost) {
-      const ip = rawHost.replace(/^\[|\]$/g, '').toLowerCase();
-      if (!ip.includes(':')) return false;
-      if (ip === '::' || ip === '::1') return true;
-      if (ip.startsWith('::ffff:')) {
-        const tail = ip.slice(7);
-        if (tail.includes('.')) return isPrivateIpv4(tail);
-        const hexParts = tail.split(':');
-        if (hexParts.length !== 2) return true;
-        const hi = Number.parseInt(hexParts[0], 16);
-        const lo = Number.parseInt(hexParts[1], 16);
-        if (Number.isNaN(hi) || Number.isNaN(lo)) return true;
-        return isPrivateIpv4Octets([(hi >> 8) & 0xff, hi & 0xff, (lo >> 8) & 0xff, lo & 0xff]);
-      }
-      const first = ip.split(':')[0];
-      if (!first) return true;
-      const head = Number.parseInt(first, 16);
-      if (Number.isNaN(head)) return true;
-      if ((head & 0xfe00) === 0xfc00) return true;
-      if ((head & 0xffc0) === 0xfe80 || (head & 0xffc0) === 0xfec0) return true;
-      if ((head & 0xff00) === 0xff00 || head === 0x0100) return true;
-      return head === 0x2001 && ip.startsWith('2001:db8:');
-    }
-
-    /**
-     * Rejects localhost, single-label internal hosts, and private/loopback/link-local IPs.
-     * @param {string} rawHostname
-     * @returns {boolean}
-     */
-    function isDisallowedHost(rawHostname) {
-      const host = rawHostname
-        .toLowerCase()
-        .replace(/^\[|\]$/g, '')
-        .replace(/\.+$/, '');
-      if (!host) return true;
-      if (
-        host === 'localhost' ||
-        host.endsWith('.localhost') ||
-        host.endsWith('.local') ||
-        host.endsWith('.localdomain')
-      ) {
-        return true;
-      }
-      if (rawHostname.startsWith('[') || host.includes(':')) {
-        return isPrivateIpv6(host);
-      }
-      if (!host.includes('.')) return true;
-      return isPrivateIpv4(host);
-    }
-
-    /**
-     * Parses and validates a provider HTTPS URL template, preventing userinfo smuggling,
-     * authority injection via {{API_KEY}}, and requests to local/private networks.
-     * @param {unknown} rawUrl
-     * @returns {{ ok: true, parsed: URL, origin: string } | { ok: false, error: 'invalid_url' | 'https_required' | 'disallowed_host' }}
-     */
-    function parseSafeProviderUrl(rawUrl) {
-      if (typeof rawUrl !== 'string') return { ok: false, error: 'invalid_url' };
-      const trimmed = rawUrl.trim();
-      if (!trimmed || trimmed.length > MAX_URL_LENGTH || CONTROL_CHAR_RE.test(trimmed)) {
-        return { ok: false, error: 'invalid_url' };
-      }
-      try {
-        const urlA = new URL(trimmed.replaceAll('{{API_KEY}}', 'placeholder_a'));
-        const urlB = new URL(trimmed.replaceAll('{{API_KEY}}', 'placeholder_b'));
-        if (urlA.protocol !== 'https:' || urlB.protocol !== 'https:') {
-          return { ok: false, error: 'https_required' };
-        }
-        if (urlA.username || urlA.password || urlB.username || urlB.password) {
-          return { ok: false, error: 'invalid_url' };
-        }
-        if (!urlA.hostname || urlA.origin !== urlB.origin) {
-          return { ok: false, error: 'invalid_url' };
-        }
-        if (isDisallowedHost(urlA.hostname)) {
-          return { ok: false, error: 'disallowed_host' };
-        }
-        return { ok: true, parsed: urlA, origin: `https://${urlA.hostname}/*` };
-      } catch {
-        return { ok: false, error: 'invalid_url' };
-      }
-    }
-
-    /**
-     * Converts an HTTPS URL into a Chrome host-permission origin match pattern.
-     * @param {unknown} rawUrl
-     * @returns {string | null}
-     */
-    function toOriginPattern(rawUrl) {
-      const checked = parseSafeProviderUrl(rawUrl);
-      return checked.ok ? checked.origin : null;
-    }
-
-    /**
-     * Returns true only when a URL or exact match pattern is covered by manifest host_permissions.
-     * @param {string | null} urlOrPattern
-     */
-    function isBuiltinHost(urlOrPattern) {
-      if (typeof urlOrPattern !== 'string' || !urlOrPattern) return false;
-      if (DEFAULT_HOST_SET.has(urlOrPattern)) return true;
-      if (urlOrPattern.endsWith('/*')) return false;
-      const checked = parseSafeProviderUrl(urlOrPattern);
-      if (!checked.ok || checked.parsed.port) return false;
-      const normalized = `${checked.parsed.origin}${checked.parsed.pathname}`;
-      return DEFAULT_HOST_PERMISSIONS.some((pattern) =>
-        normalized.startsWith(pattern.slice(0, -1))
-      );
-    }
-
     /** @param {unknown} id */
     function getProvider(id) {
       if (typeof id !== 'string') return null;
@@ -622,35 +447,35 @@
           .slice(0, 64),
         url: String(src.url ?? '')
           .trim()
-          .slice(0, MAX_URL_LENGTH),
+          .slice(0, ProviderUrl.MAX_URL_LENGTH),
         authMode,
         authParamOrHeader: String(src.authParamOrHeader ?? '')
           .trim()
-          .slice(0, MAX_HEADER_LENGTH),
+          .slice(0, ProviderUrl.MAX_HEADER_LENGTH),
         format,
         ratesPath: String(src.ratesPath ?? '')
           .trim()
-          .slice(0, MAX_FIELD_LENGTH),
+          .slice(0, ProviderUrl.MAX_FIELD_LENGTH),
         valueField: String(src.valueField ?? '')
           .trim()
-          .slice(0, MAX_FIELD_LENGTH),
+          .slice(0, ProviderUrl.MAX_FIELD_LENGTH),
         codeField: String(src.codeField ?? 'code')
           .trim()
-          .slice(0, MAX_FIELD_LENGTH),
+          .slice(0, ProviderUrl.MAX_FIELD_LENGTH),
         arrayRateField: String(src.arrayRateField ?? 'rate')
           .trim()
-          .slice(0, MAX_FIELD_LENGTH),
+          .slice(0, ProviderUrl.MAX_FIELD_LENGTH),
         scaleField: String(src.scaleField ?? '')
           .trim()
-          .slice(0, MAX_FIELD_LENGTH),
+          .slice(0, ProviderUrl.MAX_FIELD_LENGTH),
         keyPrefixToStrip: String(src.keyPrefixToStrip ?? '')
           .trim()
           .toUpperCase()
           .slice(0, 12),
-        baseCurrency: RATE_CODE_RE.test(baseRaw) ? baseRaw : 'USD',
+        baseCurrency: ProviderUrl.RATE_CODE_RE.test(baseRaw) ? baseRaw : 'USD',
         basePath: String(src.basePath ?? '')
           .trim()
-          .slice(0, MAX_FIELD_LENGTH),
+          .slice(0, ProviderUrl.MAX_FIELD_LENGTH),
         invertedRates: Boolean(src.invertedRates)
       };
     }
@@ -661,24 +486,27 @@
      */
     function validateCustomConfig(raw) {
       const config = sanitizeCustomConfig(raw);
-      const checkedUrl = parseSafeProviderUrl(config.url);
+      const checkedUrl = ProviderUrl.parseSafeProviderUrl(config.url);
       if (!checkedUrl.ok) return { ok: false, error: checkedUrl.error };
 
-      if (!RATE_CODE_RE.test(config.baseCurrency)) {
+      if (!ProviderUrl.RATE_CODE_RE.test(config.baseCurrency)) {
         return { ok: false, error: 'invalid_base_currency' };
       }
       if (config.authMode === 'header_custom') {
         if (!config.authParamOrHeader && !config.url.includes('{{API_KEY}}')) {
           return { ok: false, error: 'missing_auth_param' };
         }
-        if (config.authParamOrHeader && !isValidHeaderName(config.authParamOrHeader)) {
+        if (config.authParamOrHeader && !ProviderUrl.isValidHeaderName(config.authParamOrHeader)) {
           return { ok: false, error: 'invalid_auth_header' };
         }
       } else if (config.authMode === 'query') {
         if (!config.authParamOrHeader && !config.url.includes('{{API_KEY}}')) {
           return { ok: false, error: 'missing_auth_param' };
         }
-        if (config.authParamOrHeader && CONTROL_CHAR_RE.test(config.authParamOrHeader)) {
+        if (
+          config.authParamOrHeader &&
+          ProviderUrl.CONTROL_CHAR_RE.test(config.authParamOrHeader)
+        ) {
           return { ok: false, error: 'invalid_auth_header' };
         }
       }
@@ -689,192 +517,7 @@
     }
 
     /**
-     * Evaluates a safe dot/bracket path against parsed JSON without `eval` or `new Function`.
-     * Blocks prototype-pollution segments (`__proto__`, `constructor`, `prototype`).
-     * @param {unknown} data
-     * @param {string} [path]
-     * @returns {unknown}
-     */
-    function resolvePath(data, path) {
-      if (!path || path.trim() === '' || path.trim() === '$') return data;
-      const segments =
-        path
-          .trim()
-          .replace(/^\$\.?/, '')
-          .match(/[^.[\]]+|\[(?:[^[\]]+)\]/g) || [];
-      let current = data;
-      for (const raw of segments) {
-        if (current === null || current === undefined || typeof current !== 'object') {
-          return undefined;
-        }
-        const key = raw.startsWith('[') ? raw.slice(1, -1).replace(/^['"]|['"]$/g, '') : raw;
-        if (BLOCKED_SEGMENTS.has(key) || !Object.hasOwn(current, key)) {
-          return undefined;
-        }
-        current = /** @type {Record<string, unknown>} */ (current)[key];
-      }
-      return current;
-    }
-
-    /**
-     * Parses a finite positive number from a numeric value or decimal string.
-     * @param {unknown} raw
-     * @returns {number | null}
-     */
-    function parsePositiveRate(raw) {
-      if (typeof raw === 'number') {
-        return Number.isFinite(raw) && raw > 0 ? raw : null;
-      }
-      if (typeof raw === 'string') {
-        const trimmed = raw.trim().replace(',', '.');
-        if (!trimmed) return null;
-        const parsed = Number(trimmed);
-        return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
-      }
-      return null;
-    }
-
-    /**
-     * @param {string} rawCode
-     * @param {string} [prefixToStrip]
-     * @returns {string | null}
-     */
-    function normalizeExtractedCode(rawCode, prefixToStrip) {
-      let code = rawCode.trim().toUpperCase();
-      const prefix = prefixToStrip ? prefixToStrip.trim().toUpperCase() : '';
-      if (prefix && code.startsWith(prefix) && code.length > prefix.length) {
-        code = code.slice(prefix.length);
-      }
-      return RATE_CODE_RE.test(code) ? code : null;
-    }
-
-    /**
-     * @param {unknown} rawValue
-     * @param {unknown} rawScale
-     * @param {boolean} inverted
-     * @returns {number | null}
-     */
-    function computeRateValue(rawValue, rawScale, inverted) {
-      const value = parsePositiveRate(rawValue);
-      if (value === null) return null;
-      let effective = value;
-      if (rawScale !== undefined && rawScale !== null && rawScale !== '') {
-        const scale = parsePositiveRate(rawScale);
-        if (scale === null) return null;
-        effective = value / scale;
-      }
-      if (inverted) {
-        effective = 1 / effective;
-      }
-      return Number.isFinite(effective) && effective > 0 ? effective : null;
-    }
-
-    /**
-     * @param {Record<string, unknown>} mapObj
-     * @param {ExtractorSpec} spec
-     * @returns {Record<string, number>}
-     */
-    function readRatesFromMap(mapObj, spec) {
-      /** @type {Record<string, number>} */
-      const out = {};
-      const inverted = Boolean(spec.invertedRates);
-      for (const [rawKey, entry] of Object.entries(mapObj)) {
-        const code = normalizeExtractedCode(rawKey, spec.keyPrefixToStrip);
-        if (!code) continue;
-
-        let rawValue = entry;
-        /** @type {unknown} */
-        let rawScale;
-        if (spec.valueField) {
-          if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
-          rawValue = resolvePath(entry, spec.valueField);
-          if (spec.scaleField) rawScale = resolvePath(entry, spec.scaleField);
-        }
-        const num = computeRateValue(rawValue, rawScale, inverted);
-        if (num !== null) out[code] = num;
-      }
-      return out;
-    }
-
-    /**
-     * @param {unknown[]} arr
-     * @param {ExtractorSpec} spec
-     * @returns {Record<string, number>}
-     */
-    function readRatesFromArray(arr, spec) {
-      /** @type {Record<string, number>} */
-      const out = {};
-      const codeField = spec.codeField || 'code';
-      const rateField = spec.arrayRateField || 'rate';
-      const inverted = Boolean(spec.invertedRates);
-      for (const item of arr) {
-        if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
-        const rawCode = resolvePath(item, codeField);
-        if (typeof rawCode !== 'string') continue;
-        const code = normalizeExtractedCode(rawCode, spec.keyPrefixToStrip);
-        if (!code) continue;
-        const rawValue = resolvePath(item, rateField);
-        const rawScale = spec.scaleField ? resolvePath(item, spec.scaleField) : undefined;
-        const num = computeRateValue(rawValue, rawScale, inverted);
-        if (num !== null) out[code] = num;
-      }
-      return out;
-    }
-
-    /**
-     * Extracts and normalizes any supported JSON payload into a USD-anchored rate map.
-     * Requires USD anchor and at least 2 valid currency entries.
-     * @param {unknown} payload
-     * @param {ExtractorSpec} spec
-     * @returns {Record<string, number> | null}
-     */
-    function extractRates(payload, spec) {
-      if (!payload || typeof payload !== 'object' || !spec) return null;
-      const target = resolvePath(payload, spec.ratesPath);
-      if (!target || typeof target !== 'object') return null;
-
-      const rawMap =
-        spec.format === 'array'
-          ? Array.isArray(target)
-            ? readRatesFromArray(target, spec)
-            : {}
-          : !Array.isArray(target)
-            ? readRatesFromMap(/** @type {Record<string, unknown>} */ (target), spec)
-            : {};
-
-      const baseFromPayload = spec.basePath ? resolvePath(payload, spec.basePath) : undefined;
-      const baseCandidate =
-        typeof baseFromPayload === 'string' ? baseFromPayload.trim().toUpperCase() : '';
-      const base = RATE_CODE_RE.test(baseCandidate)
-        ? baseCandidate
-        : (spec.baseCurrency || 'USD').trim().toUpperCase();
-
-      if (!rawMap[base]) {
-        rawMap[base] = 1;
-      }
-
-      if (base === 'USD') {
-        rawMap.USD = 1;
-        return Object.keys(rawMap).length >= 2 ? rawMap : null;
-      }
-
-      const usdPerBase = rawMap.USD;
-      if (!usdPerBase || !Number.isFinite(usdPerBase) || usdPerBase <= 0) return null;
-
-      /** @type {Record<string, number>} */
-      const rebased = {};
-      for (const [code, value] of Object.entries(rawMap)) {
-        const converted = value / usdPerBase;
-        if (Number.isFinite(converted) && converted > 0) {
-          rebased[code] = converted;
-        }
-      }
-      rebased.USD = 1;
-      return Object.keys(rebased).length >= 2 ? rebased : null;
-    }
-
-    /**
-     * Builds a concrete fetch request descriptor (`url`, `headers`, `origin`).
+     * Builds a concrete fetch request descriptor with url, headers, and origin.
      * @param {{
      *   id: string,
      *   label: string,
@@ -888,12 +531,12 @@
      * @param {string} [secret='']
      */
     function buildRequest(spec, secret = '') {
-      const checkedTemplate = parseSafeProviderUrl(spec.url);
+      const checkedTemplate = ProviderUrl.parseSafeProviderUrl(spec.url);
       if (!checkedTemplate.ok) {
         throw new Error(`Invalid provider URL: ${checkedTemplate.error}`);
       }
       const cleanSecret = typeof secret === 'string' ? secret.trim() : '';
-      if (CONTROL_CHAR_RE.test(cleanSecret)) {
+      if (ProviderUrl.CONTROL_CHAR_RE.test(cleanSecret)) {
         throw new Error('Provider secret contains control characters');
       }
 
@@ -917,14 +560,14 @@
 
       if (cleanSecret) {
         if (spec.authMode === 'query' && !spec.url.includes('{{API_KEY}}') && paramName) {
-          if (CONTROL_CHAR_RE.test(paramName)) {
+          if (ProviderUrl.CONTROL_CHAR_RE.test(paramName)) {
             throw new Error('Invalid query parameter name');
           }
           parsed.searchParams.set(paramName, cleanSecret);
         } else if (spec.authMode === 'header_bearer') {
           headers.Authorization = `Bearer ${cleanSecret}`;
         } else if (spec.authMode === 'header_custom' && paramName) {
-          if (!isValidHeaderName(paramName)) {
+          if (!ProviderUrl.isValidHeaderName(paramName)) {
             throw new Error('Invalid custom header name');
           }
           headers[paramName] = cleanSecret;
@@ -939,7 +582,7 @@
         url: finalUrl,
         headers,
         origin,
-        requiresOptionalPermission: !isBuiltinHost(finalUrl),
+        requiresOptionalPermission: !ProviderUrl.isBuiltinHost(finalUrl),
         extractor: spec.extractor,
         attributionUrl: spec.attributionUrl || '',
         attributionLabel: spec.attributionLabel || ''
@@ -947,8 +590,38 @@
     }
 
     /**
+     * Builds a fetch request descriptor for a validated custom API config.
+     * @param {CustomApiConfig} cfg
+     * @param {string} [secret='']
+     */
+    function buildCustomRequest(cfg, secret = '') {
+      return buildRequest(
+        {
+          id: 'custom',
+          label: cfg.name || 'Custom API',
+          url: cfg.url,
+          authMode: cfg.authMode,
+          authParamOrHeader: cfg.authParamOrHeader,
+          extractor: {
+            ratesPath: cfg.ratesPath,
+            format: cfg.format,
+            valueField: cfg.valueField || undefined,
+            codeField: cfg.codeField || undefined,
+            arrayRateField: cfg.arrayRateField || undefined,
+            scaleField: cfg.scaleField || undefined,
+            keyPrefixToStrip: cfg.keyPrefixToStrip || undefined,
+            baseCurrency: cfg.baseCurrency,
+            basePath: cfg.basePath || undefined,
+            invertedRates: cfg.invertedRates
+          }
+        },
+        secret
+      );
+    }
+
+    /**
      * Resolves the ordered provider chain for the current settings and local secrets.
-     * Selected keyed/custom/opt-in providers run first; default keyless chain always
+     * Selected keyed, custom, or opt-in providers run first; default keyless chain always
      * acts as a safety fallback.
      * @param {{
      *   rateProvider?: string,
@@ -975,32 +648,7 @@
       if (rateProvider === 'custom') {
         const validated = validateCustomConfig(customApiConfig);
         if (validated.ok) {
-          const cfg = validated.config;
-          const secret = String(secrets.custom || '').trim();
-          chain.push(
-            buildRequest(
-              {
-                id: 'custom',
-                label: cfg.name || 'Custom API',
-                url: cfg.url,
-                authMode: cfg.authMode,
-                authParamOrHeader: cfg.authParamOrHeader,
-                extractor: {
-                  ratesPath: cfg.ratesPath,
-                  format: cfg.format,
-                  valueField: cfg.valueField || undefined,
-                  codeField: cfg.codeField || undefined,
-                  arrayRateField: cfg.arrayRateField || undefined,
-                  scaleField: cfg.scaleField || undefined,
-                  keyPrefixToStrip: cfg.keyPrefixToStrip || undefined,
-                  baseCurrency: cfg.baseCurrency,
-                  basePath: cfg.basePath || undefined,
-                  invertedRates: cfg.invertedRates
-                }
-              },
-              secret
-            )
-          );
+          chain.push(buildCustomRequest(validated.config, String(secrets.custom || '').trim()));
           seen.add('custom');
         }
       } else if (rateProvider && rateProvider !== 'auto') {
@@ -1014,21 +662,22 @@
     }
 
     return Object.freeze({
-      DEFAULT_HOST_PERMISSIONS,
+      DEFAULT_HOST_PERMISSIONS: ProviderUrl.DEFAULT_HOST_PERMISSIONS,
       DEFAULT_OPEN_CHAIN_IDS,
       DEFAULT_CUSTOM_CONFIG,
       CUSTOM_TEMPLATES,
       CATALOG,
-      isValidHeaderName,
-      toOriginPattern,
-      isBuiltinHost,
+      isValidHeaderName: ProviderUrl.isValidHeaderName,
+      toOriginPattern: ProviderUrl.toOriginPattern,
+      isBuiltinHost: ProviderUrl.isBuiltinHost,
       getProvider,
       isValidProviderId,
       sanitizeCustomConfig,
       validateCustomConfig,
-      resolvePath,
-      extractRates,
+      resolvePath: ProviderExtract.resolvePath,
+      extractRates: ProviderExtract.extractRates,
       buildRequest,
+      buildCustomRequest,
       buildProviderChain
     });
   }

@@ -624,4 +624,32 @@ describe('CurrencyExt.storage - Filtered Change Watcher & Transient Tab Key', ()
     );
     assert.deepEqual(bounded.enabledCurrencies, ['USD', 'EUR']);
   });
+
+  it('serializes concurrent saveProviderSecret calls so updates for different providers both persist', async () => {
+    /** @type {Record<string, string>} */
+    let vaultData = {};
+    const slowVault = {
+      async getAll() {
+        await new Promise((r) => setTimeout(r, 10));
+        return { ...vaultData };
+      },
+      /** @param {Record<string, string>} map */
+      async setAll(map) {
+        await new Promise((r) => setTimeout(r, 10));
+        vaultData = { ...map };
+      }
+    };
+    const { port } = createFakeStoragePort();
+    const store = StorageModule.createStorage(port, slowVault);
+
+    await Promise.all([
+      store.saveProviderSecret('currencyapi', 'key-one'),
+      store.saveProviderSecret('currencyfreaks', 'key-two')
+    ]);
+
+    assert.deepEqual(await store.getProviderSecrets(), {
+      currencyapi: 'key-one',
+      currencyfreaks: 'key-two'
+    });
+  });
 });
